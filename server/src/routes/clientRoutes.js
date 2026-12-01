@@ -5,23 +5,19 @@ import {
   getClientById,
   updateClient
 } from '../controllers/clientController.js';
-import { requireAuth, requireSalesOrAdmin } from '../middleware/auth.js';
+import { requireAuth, requireRoles, requireSalesOrAdmin } from '../middleware/auth.js';
+import { USER_ROLES } from '../constants/roles.js';
 import { validate } from '../middleware/validate.js';
 import { clientSchema } from '../validators/clientValidators.js';
-import { enableCustomerPortalAccess, toggleCustomerPortalAccess } from '../controllers/portalController.js';
 
 const router = Router();
 
 router.use(requireAuth);
 
-router.post('/', validate(clientSchema), createClient);
-router.get('/', getClients);
-router.get('/:id', getClientById);
-router.put('/:id', validate(clientSchema), updateClient);
-
-// Customer Portal Access Management
-router.post('/:id/portal-access', requireSalesOrAdmin, enableCustomerPortalAccess);
-router.post('/:id/portal-access/toggle', requireSalesOrAdmin, toggleCustomerPortalAccess);
+router.post('/', requireSalesOrAdmin, validate(clientSchema), createClient);
+router.get('/', requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.ACCOUNTANT]), getClients);
+router.get('/:id', requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.ACCOUNTANT]), getClientById);
+router.put('/:id', requireSalesOrAdmin, validate(clientSchema), updateClient);
 
 export default router;
 

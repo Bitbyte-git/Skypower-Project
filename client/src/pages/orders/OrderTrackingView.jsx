@@ -30,6 +30,13 @@ export const OrderTrackingView = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isPOTeam = user?.role === 'PO_TEAM';
+  const hideCommercialAndClient =
+    user?.role === 'STOCK_ADMIN' || user?.role === 'MANUFACTURING' || user?.role === 'PO_TEAM';
+  const hideCommercialAmounts =
+    hideCommercialAndClient ||
+    user?.role === 'INSTALLATION' ||
+    user?.role === 'DELIVERY' ||
+    user?.role === 'QUALITY_TESTING';
   const [orders, setOrders] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -266,10 +273,14 @@ export const OrderTrackingView = () => {
                       <span className="font-mono text-sm font-black text-[#0878C9]">
                         {enq.ern}
                       </span>
-                      <span className="text-xs text-slate-400">•</span>
-                      <span className="font-bold text-slate-900 text-xs">
-                        {enq.clientId?.companyName || enq.clientName || 'Client'}
-                      </span>
+                      {!hideCommercialAndClient && (
+                        <>
+                          <span className="text-xs text-slate-400">•</span>
+                          <span className="font-bold text-slate-900 text-xs">
+                            {enq.clientId?.companyName || enq.clientName || 'Client'}
+                          </span>
+                        </>
+                      )}
                       <span className={`text-[11px] font-bold px-2 py-0.2 rounded-full border ${step.badge}`}>
                         {enq.approvalStatus || 'Draft'}
                       </span>
@@ -277,7 +288,7 @@ export const OrderTrackingView = () => {
 
                     <p className="text-xs text-slate-600">
                       Project: <strong className="text-slate-800">{enq.project?.projectName || 'Switchboard Project'}</strong>
-                      {enq.expectedProjectValue ? ` • Est. Value: ₹${Number(enq.expectedProjectValue).toLocaleString('en-IN')}` : ''}
+                      {!hideCommercialAmounts && enq.expectedProjectValue ? ` • Est. Value: ₹${Number(enq.expectedProjectValue).toLocaleString('en-IN')}` : ''}
                     </p>
 
                     <p className="text-[11px] text-amber-700 italic">
@@ -482,9 +493,13 @@ export const OrderTrackingView = () => {
                   </p>
 
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <span className="font-mono font-bold text-slate-800">
-                      ₹{Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}
-                    </span>
+                    {!hideCommercialAmounts ? (
+                      <span className="font-mono font-bold text-slate-800">
+                        ₹{Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-semibold text-slate-400">Internal View</span>
+                    )}
 
                     <div className="flex items-center space-x-2">
                       <Link

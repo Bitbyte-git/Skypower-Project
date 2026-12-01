@@ -275,18 +275,40 @@ export const PendingApprovals = () => {
                             <tr key={idx}>
                               <td className="p-2.5 font-bold text-slate-800">{p.productName}</td>
                               <td className="p-2.5 text-slate-600">
-                                {[p.voltageRating, p.currentRating, p.breakingCapacity].filter(Boolean).join(' | ')}
+                                {[p.kilovolt || p.voltageRating, p.ampere || p.currentRating, p.kiloampere || p.breakingCapacity].filter(Boolean).join(' | ') || '—'}
                               </td>
-                              <td className="p-2.5 font-bold">{p.quantity} {p.unit}</td>
-                              <td className="p-2.5 font-mono">₹ {Number(p.estimatedUnitValue || 0).toLocaleString('en-IN')}</td>
+                              <td className="p-2.5 font-bold">{p.quantity || 1} {p.unit || 'Nos'}</td>
+                              <td className="p-2.5 font-mono">₹ {Number(p.basicPrice || p.estimatedUnitValue || 0).toLocaleString('en-IN')}</td>
                               <td className="p-2.5 font-mono font-bold text-right">
-                                ₹ {Number(p.totalProductValue || 0).toLocaleString('en-IN')}
+                                ₹ {Number(p.totalBasicPrice || p.totalProductValue || ((p.basicPrice || p.estimatedUnitValue || 0) * (p.quantity || 1))).toLocaleString('en-IN')}
                               </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
+
+                    {/* Commercial Summary from Sales */}
+                    {enq.commercialPricing && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-white border border-slate-200 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block">SubTotal (Excl. Tax)</span>
+                          <strong className="font-mono text-slate-800">₹ {Number(enq.commercialPricing.subTotal || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Transport / Freight</span>
+                          <strong className="font-mono text-slate-800">₹ {Number(enq.commercialPricing.transportPrice || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Total GST</span>
+                          <strong className="font-mono text-slate-800">₹ {Number(enq.commercialPricing.totalTaxAmount || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Grand Total</span>
+                          <strong className="font-mono text-emerald-700">₹ {Number(enq.commercialPricing.totalAmount || enq.expectedProjectValue || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Action Bar & Full Dossier Link */}
                     <div className="pt-3 border-t border-slate-200 flex items-center justify-between">

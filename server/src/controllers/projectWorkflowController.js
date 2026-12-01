@@ -281,9 +281,22 @@ export const getProjectWorkflowById = async (req, res, next) => {
     workflowObj.approvals = approvals;
     workflowObj.history = history;
 
-    // Apply strict client data sanitization rule: Only Sales, Accountant, Delivery, Installation can view client
-    const targetDeptCode = viewDepartment || workflow.currentDepartmentCode;
+    // Apply strict client & commercial data sanitization rule
+    const isRestrictedRole = [USER_ROLES.STOCK_ADMIN, USER_ROLES.MANUFACTURING, USER_ROLES.PO_TEAM].includes(req.user.role);
+    const hidePricingRoles = [...[USER_ROLES.STOCK_ADMIN, USER_ROLES.MANUFACTURING, USER_ROLES.PO_TEAM, USER_ROLES.QUALITY_TESTING, USER_ROLES.DELIVERY, USER_ROLES.INSTALLATION]];
+    const targetDeptCode = isRestrictedRole ? req.user.role : (viewDepartment || workflow.currentDepartmentCode);
     workflowObj.enquiryId = sanitizeEnquiryClient(workflowObj.enquiryId, targetDeptCode);
+    if (hidePricingRoles.includes(req.user.role)) {
+      workflowObj.advancePaymentDetails = {
+        status: workflowObj.advancePaymentDetails?.status || 'Pending',
+        clearedAt: workflowObj.advancePaymentDetails?.clearedAt || null
+      };
+      if (workflowObj.enquiryId) {
+        delete workflowObj.enquiryId.expectedProjectValue;
+        delete workflowObj.enquiryId.offerPricing;
+        delete workflowObj.enquiryId.pricing;
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -683,8 +696,8 @@ export const departmentAction = async (req, res, next) => {
           }
         );
 
-        // Auto-sync into Module 04 (Engineering & Drawing Approval) if moving to Stage 4 (DRAWING)
-        if (nextSeq === 4) {
+        // Auto-sync into Module 04 (Engineering & Drawing Approval) once PO is cleared (Stage 3+)
+        if (nextSeq >= 3) {
           try {
             const order = await SalesOrder.findOne({
               $or: [{ enquiryId: workflow.enquiryId }, { _id: workflow.salesOrderId }]

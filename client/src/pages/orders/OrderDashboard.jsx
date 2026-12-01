@@ -25,7 +25,7 @@ import {
 export const OrderDashboard = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isPOTeam = user?.role === 'PO_TEAM';
+  const isPOTeam = ['PO_TEAM', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'MANUFACTURING'].includes(user?.role);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);

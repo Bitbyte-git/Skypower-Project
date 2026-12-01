@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
-import { StatusBadge } from '../../components/StatusBadge';
+import { ENDPOINTS } from '../../api/endpoints';
+import { ActionKpiCard } from '../../components/ActionKpiCard';
+import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
+import { AdminAllTeamsMonitor } from '../../components/AdminAllTeamsMonitor';
+import { AdminPaymentClearanceQueue } from '../../components/AdminPaymentClearanceQueue';
 import {
-  Users,
-  FileSpreadsheet,
   Clock,
   CheckCircle2,
   RotateCcw,
@@ -13,31 +15,55 @@ import {
   IndianRupee,
   TrendingUp,
   ArrowRight,
-  ShieldCheck,
   Zap,
-  Settings
+  Settings,
+  CreditCard,
+  MessageSquare,
+  Activity,
+  ClipboardCheck
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
+  const [openNotesCount, setOpenNotesCount] = useState(0);
+
+  const fetchAdminDashboard = useCallback(async () => {
+    try {
+      const [dashRes, qcRes, mfgRes] = await Promise.all([
+        api.get('/dashboard/admin'),
+        api.get(ENDPOINTS.QUALITY.INSPECTIONS).catch(() => ({ inspections: [] })),
+        api.get(ENDPOINTS.MANUFACTURING.JOBS).catch(() => ({ jobs: [] }))
+      ]);
+
+      if (dashRes?.success) {
+        setData(dashRes);
+      }
+
+      const pendingPays = (qcRes?.inspections || []).filter(
+        (i) => i.finalPaymentProof?.adminStatus === 'Pending Admin Clearance'
+      ).length;
+      setPendingPaymentsCount(pendingPays);
+
+      const unresolvedNotes = (mfgRes?.jobs || []).reduce(
+        (sum, j) => sum + (j.notes || []).filter((n) => !n.isResolved).length,
+        0
+      );
+      setOpenNotesCount(unresolvedNotes);
+    } catch (err) {
+      console.error('Failed to load admin dashboard:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchAdminDashboard = async () => {
-      try {
-        const res = await api.get('/dashboard/admin');
-        if (res.success) {
-          setData(res);
-        }
-      } catch (err) {
-        console.error('Failed to load admin dashboard:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchAdminDashboard();
-  }, []);
+    window.addEventListener('focus', fetchAdminDashboard);
+    return () => window.removeEventListener('focus', fetchAdminDashboard);
+  }, [fetchAdminDashboard]);
 
   if (loading) {
     return (
@@ -48,19 +74,33 @@ export const AdminDashboard = () => {
   }
 
   const m = data?.metrics || {};
+  const pendingEnquiriesCount = m.pendingApprovals || 0;
+  const totalTasksNow = pendingEnquiriesCount + pendingPaymentsCount + openNotesCount;
+  const clearanceBadgeCount = pendingPaymentsCount + openNotesCount;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
           <div className="flex items-center space-x-2.5">
-            <h1 className="text-2xl font-extrabold tracking-tight" style={{ color: '#102B50' }}>Executive Control</h1>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full border" style={{ color: '#EA6208', background: '#FFF0E3', borderColor: '#FFD4A8' }}>
-              Clearance Gate
+            <h1 className="text-2xl font-extrabold tracking-tight" style={{ color: '#102B50' }}>
+              Admin Control Center
+            </h1>
+            <span
+              className="text-xs font-bold px-2.5 py-0.5 rounded-full border"
+              style={
+                totalTasksNow > 0
+                  ? { color: '#EA6208', background: '#FFF0E3', borderColor: '#FFD4A8' }
+                  : { color: '#047857', background: '#ECFDF5', borderColor: '#A7F3D0' }
+              }
+            >
+              {totalTasksNow > 0 ? `${totalTasksNow} Action${totalTasksNow > 1 ? 's' : ''} Pending` : 'All Caught Up'}
             </span>
           </div>
-          <p className="text-sm font-medium mt-0.5" style={{ color: '#526783' }}>Enquiry governance, approvals &amp; commercial quotation control</p>
+          <p className="text-sm font-medium mt-0.5" style={{ color: '#526783' }}>
+            See what needs your approval right now, verify payments, and monitor all 10 departments
+          </p>
         </div>
         <div className="flex items-center space-x-3">
           <Link
@@ -68,11 +108,11 @@ export const AdminDashboard = () => {
             className="inline-flex items-center px-4 py-2.5 btn-accent text-white text-sm font-bold rounded-xl shadow-sm cursor-pointer"
           >
             <Clock className="w-4 h-4 mr-2" />
-            Pending Approvals ({m.pendingApprovals || 0})
+            Pending Enquiries ({pendingEnquiriesCount})
           </Link>
           <Link
             to="/admin/settings"
-            className="inline-flex items-center px-4 py-2.5 text-sm font-semibold rounded-xl bg-white hover:bg-[#EAF5FF] transition-all duration-200 shadow-2xs hover:-translate-y-0.5 cursor-pointer"
+            className="inline-flex items-center px-4 py-2.5 text-sm font-semibold rounded-xl bg-white hover:bg-[#EAF5FF] transition-all duration-200 shadow-2xs cursor-pointer"
             style={{ border: '1px solid #DCE7F3', color: '#102B50' }}
           >
             <Settings className="w-4 h-4 mr-1.5" style={{ color: '#526783' }} />
@@ -80,6 +120,184 @@ export const AdminDashboard = () => {
           </Link>
         </div>
       </div>
+
+      {/* Clean 3-Tab Navigation */}
+      <div className="flex flex-wrap gap-2.5 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={`flex-1 min-w-[200px] flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer ${
+            activeTab === 'overview'
+              ? 'bg-[#0878C9] text-white shadow-xs'
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <ClipboardCheck className="w-4 h-4" />
+          <span>1. My Tasks &amp; Overview</span>
+          {totalTasksNow > 0 && (
+            <span className={`px-2 py-0.5 rounded-full text-[11px] ${activeTab === 'overview' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'}`}>
+              {totalTasksNow}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('clearances')}
+          className={`flex-1 min-w-[200px] flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer ${
+            activeTab === 'clearances'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <CreditCard className="w-4 h-4" />
+          <span>2. Payment Clearances &amp; Team Notes</span>
+          {clearanceBadgeCount > 0 && (
+            <span className={`px-2 py-0.5 rounded-full text-[11px] ${activeTab === 'clearances' ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700'}`}>
+              {clearanceBadgeCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('teams')}
+          className={`flex-1 min-w-[200px] flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer ${
+            activeTab === 'teams'
+              ? 'bg-[#102B50] text-white shadow-xs'
+              : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <Activity className="w-4 h-4" />
+          <span>3. All Teams Live Monitor</span>
+        </button>
+      </div>
+
+      {activeTab === 'clearances' && (
+        <div className="space-y-6">
+          <AdminPaymentClearanceQueue onUpdated={fetchAdminDashboard} />
+          <ManufacturingTeamNotesBanner />
+        </div>
+      )}
+
+      {activeTab === 'teams' && <AdminAllTeamsMonitor />}
+
+      {activeTab === 'overview' && (
+        <>
+          {/* WHAT WORK DO I HAVE TO DO NOW? */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h2 className="text-base font-black text-slate-900">What You Need To Do Now</h2>
+                <p className="text-xs font-medium text-slate-500">
+                  Your pending approvals, payment verifications, and team escalations in one place
+                </p>
+              </div>
+              {totalTasksNow === 0 && (
+                <span className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Nothing pending — all teams are moving smoothly!</span>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {/* Task 1: Enquiry Approvals */}
+              <div
+                className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                  pendingEnquiriesCount > 0 ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-xs font-black uppercase text-slate-700">1. Enquiry Gate Approvals</p>
+                    <p className="text-2xl font-black mt-1 text-slate-900">{pendingEnquiriesCount}</p>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {pendingEnquiriesCount > 0
+                        ? 'Enquiries waiting for your approval to move to Quotation/PO.'
+                        : 'No enquiries waiting for approval.'}
+                    </p>
+                  </div>
+                  <Clock className={`w-5 h-5 ${pendingEnquiriesCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`} />
+                </div>
+                <Link
+                  to="/admin/approvals/pending"
+                  className={`inline-flex items-center justify-center space-x-1.5 px-3 py-2 rounded-lg text-xs font-bold ${
+                    pendingEnquiriesCount > 0
+                      ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{pendingEnquiriesCount > 0 ? 'Review Enquiries Now' : 'View Enquiry Queue'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              {/* Task 2: Payment Clearances */}
+              <div
+                className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                  pendingPaymentsCount > 0 ? 'bg-emerald-50/80 border-emerald-300' : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-xs font-black uppercase text-slate-700">2. Payment Screenshot Clearance</p>
+                    <p className="text-2xl font-black mt-1 text-slate-900">{pendingPaymentsCount}</p>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {pendingPaymentsCount > 0
+                        ? 'Accountant uploaded payment proof — verify so Delivery can dispatch.'
+                        : 'All submitted payment proofs are cleared.'}
+                    </p>
+                  </div>
+                  <CreditCard className={`w-5 h-5 ${pendingPaymentsCount > 0 ? 'text-emerald-600' : 'text-slate-400'}`} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('clearances')}
+                  className={`inline-flex items-center justify-center space-x-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                    pendingPaymentsCount > 0
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{pendingPaymentsCount > 0 ? 'Verify Payment Screenshots' : 'View Payment History'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Task 3: Team Notes */}
+              <div
+                className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                  openNotesCount > 0 ? 'bg-rose-50/70 border-rose-200' : 'bg-slate-50/70 border-slate-200'
+                }`}
+              >
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-xs font-black uppercase text-slate-700">3. Team &amp; Production Notes</p>
+                    <p className="text-2xl font-black mt-1 text-slate-900">{openNotesCount}</p>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {openNotesCount > 0
+                        ? 'Open issues/notes raised by Manufacturing or QC teams.'
+                        : 'No unresolved team notes right now.'}
+                    </p>
+                  </div>
+                  <MessageSquare className={`w-5 h-5 ${openNotesCount > 0 ? 'text-rose-600' : 'text-slate-400'}`} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('clearances')}
+                  className={`inline-flex items-center justify-center space-x-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                    openNotesCount > 0
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{openNotesCount > 0 ? 'Resolve Team Notes' : 'Open Team Monitor'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
 
       {/* Financial Pipeline Overview */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -141,65 +359,43 @@ export const AdminDashboard = () => {
 
       {/* Approval Lifecycle Pipeline Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <Link
+        <ActionKpiCard
+          title="Pending Review"
+          count={m.pendingApprovals || 0}
+          subtitle="Requires your clearance"
+          actionHint="Open & approve pending enquiries"
+          needsAction
+          tone="amber"
+          icon={Clock}
           to="/admin/approvals/pending"
-          className="bg-white p-4 rounded-2xl border shadow-xs hover-lift flex flex-col justify-between group"
-          style={{ borderColor: '#DCE7F3', boxShadow: '0 3px 8px rgba(15, 55, 100, 0.05)' }}
-        >
-          <div className="flex items-center justify-between text-amber-700 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Pending Review</span>
-            <Clock className="w-4 h-4 text-amber-500 group-hover:rotate-45 transition-transform" />
-          </div>
-          <div className="text-2xl font-black text-amber-800 font-mono">
-            {m.pendingApprovals || 0}
-          </div>
-          <div className="text-[10px] text-amber-600 mt-1">Requires your clearance →</div>
-        </Link>
-
-        <Link
+        />
+        <ActionKpiCard
+          title="Approved"
+          count={m.approvedEnquiries || 0}
+          subtitle="Quotation eligible"
+          actionHint="View approved enquiries"
+          tone="emerald"
+          icon={CheckCircle2}
           to="/admin/enquiries/approved"
-          className="bg-white p-4 rounded-2xl border shadow-xs hover-lift flex flex-col justify-between group"
-          style={{ borderColor: '#DCE7F3', boxShadow: '0 3px 8px rgba(15, 55, 100, 0.05)' }}
-        >
-          <div className="flex items-center justify-between text-emerald-700 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Approved</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
-          </div>
-          <div className="text-2xl font-black text-emerald-800 font-mono">
-            {m.approvedEnquiries || 0}
-          </div>
-          <div className="text-[10px] text-emerald-600 mt-1">Quotation eligible →</div>
-        </Link>
-
-        <Link
+        />
+        <ActionKpiCard
+          title="Returned"
+          count={m.returnedEnquiries || 0}
+          subtitle="With sales for correction"
+          actionHint="View returned enquiries"
+          tone="amber"
+          icon={RotateCcw}
           to="/admin/enquiries/returned"
-          className="bg-white p-4 rounded-2xl border shadow-xs hover-lift-orange flex flex-col justify-between group"
-          style={{ borderColor: '#FFD4A8', boxShadow: '0 3px 8px rgba(255, 122, 24, 0.05)' }}
-        >
-          <div className="flex items-center justify-between text-[#EA6208] mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Returned</span>
-            <RotateCcw className="w-4 h-4 text-[#FF7A18] group-hover:-rotate-90 transition-transform" />
-          </div>
-          <div className="text-2xl font-black text-[#EA6208] font-mono">
-            {m.returnedEnquiries || 0}
-          </div>
-          <div className="text-[10px] text-[#EA6208] mt-1">With sales for correction →</div>
-        </Link>
-
-        <Link
+        />
+        <ActionKpiCard
+          title="Rejected"
+          count={m.rejectedEnquiries || 0}
+          subtitle="Declined requisitions"
+          actionHint="View rejected enquiries"
+          tone="rose"
+          icon={XCircle}
           to="/admin/enquiries/rejected"
-          className="bg-white p-4 rounded-2xl border shadow-xs hover-lift flex flex-col justify-between group"
-          style={{ borderColor: '#DCE7F3', boxShadow: '0 3px 8px rgba(15, 55, 100, 0.05)' }}
-        >
-          <div className="flex items-center justify-between text-rose-700 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Rejected</span>
-            <XCircle className="w-4 h-4 text-rose-500 group-hover:scale-110 transition-transform" />
-          </div>
-          <div className="text-2xl font-black text-rose-800 font-mono">
-            {m.rejectedEnquiries || 0}
-          </div>
-          <div className="text-[10px] text-rose-600 mt-1">Declined requisitions →</div>
-        </Link>
+        />
       </div>
 
       {/* Urgent Pending Approvals Queue */}
@@ -319,6 +515,8 @@ export const AdminDashboard = () => {
           })()}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

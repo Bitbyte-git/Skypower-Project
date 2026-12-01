@@ -10,6 +10,8 @@ import { logActivity } from '../services/auditService.js';
 import { USER_ROLES } from '../constants/roles.js';
 import { initializeProjectWorkflow, syncPendingEnquiries } from '../services/seedService.js';
 import { APPROVAL_STATUSES, DEPARTMENT_APPROVAL_STATUSES, PROJECT_WORKFLOW_STATUSES } from '../constants/statuses.js';
+import { SalesOrder } from '../models/SalesOrder.js';
+import { syncEngineeringProjectForOrder } from './engineeringController.js';
 
 /**
  * Step 1: Validate or Register Client
@@ -686,11 +688,13 @@ export const getPOTrackingList = async (req, res, next) => {
     const query = {};
     if (status) query.status = status;
 
-    // PO Team can strictly only see projects whose commercial requisition was Approved by Admin
+    // PO Team can see Approved enquiries + Returned POs they sent back for correction
     if (isPOTeam) {
-      const approvedEnquiries = await Enquiry.find({ approvalStatus: 'Approved' }).select('_id');
-      const approvedEnquiryIds = approvedEnquiries.map((e) => e._id);
-      query.enquiryId = { $in: approvedEnquiryIds };
+      const eligibleEnquiries = await Enquiry.find({
+        approvalStatus: { $in: ['Approved', 'Returned for Correction'] }
+      }).select('_id');
+      const eligibleIds = eligibleEnquiries.map((e) => e._id);
+      query.enquiryId = { $in: eligibleIds };
     }
 
     if (search) {
@@ -815,6 +819,16 @@ export const updatePOStatus = async (req, res, next) => {
           });
 
           advancedWorkflow = workflow;
+
+          // Auto-sync Engineering Project as soon as PO is cleared (Stage 3+)
+          try {
+            const order = await SalesOrder.findOne({ enquiryId: po.enquiryId }).populate('clientId enquiryId');
+            if (order && !['Cancelled', 'On Hold'].includes(order.status)) {
+              await syncEngineeringProjectForOrder(order, req.user);
+            }
+          } catch (syncErr) {
+            console.error('Error auto-syncing engineering project after PO completion:', syncErr);
+          }
         }
       }
     } else if (po.status === 'Rejected') {
@@ -830,9 +844,36 @@ export const updatePOStatus = async (req, res, next) => {
           }
         );
         workflow.overallStatus = PROJECT_WORKFLOW_STATUSES.RETURNED_FOR_CORRECTION;
+        workflow.lastRejectedDepartmentCode = 'PO_TEAM';
+        workflow.rejectionReason = 'PO Technical Review Returned';
         workflow.rejectionRemarks = notes || 'PO technical review rejected';
         await workflow.save();
+
+        await WorkflowHistory.create({
+          workflowId: workflow._id,
+          enquiryId: workflow.enquiryId,
+          projectTrackingId: workflow.projectTrackingId,
+          departmentCode: 'PO_TEAM',
+          departmentName: 'PO Team',
+          action: 'Returned',
+          actionBy: req.user._id,
+          actionByName: req.user.name,
+          actionByRole: req.user.role,
+          previousStatus: PROJECT_WORKFLOW_STATUSES.PENDING_PO_APPROVAL,
+          newStatus: PROJECT_WORKFLOW_STATUSES.RETURNED_FOR_CORRECTION,
+          remarks: notes || 'Returned by PO Team during technical review.'
+        });
         advancedWorkflow = workflow;
+      }
+      if (po.enquiryId) {
+        await Enquiry.findByIdAndUpdate(po.enquiryId, {
+          approvalStatus: APPROVAL_STATUSES.RETURNED_FOR_CORRECTION,
+          enquiryRemarks: notes || 'Returned by PO Team during technical review.'
+        });
+        await SalesOrder.findOneAndUpdate(
+          { enquiryId: po.enquiryId },
+          { status: 'On Hold' }
+        );
       }
     }
 

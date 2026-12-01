@@ -125,6 +125,7 @@ export const QuotationBuilder = () => {
   const netTaxable = Math.max(0, subTotal - Number(formData.discountTotal || 0) + Number(formData.freightAndInsurance || 0));
   const taxAmount = Math.round(netTaxable * (Number(formData.taxRatePercent || 18) / 100));
   const finalValue = Math.round(netTaxable + taxAmount);
+  const finalAmountInWords = numberToWords(finalValue || 0);
 
   const handleFillSampleCommercialTerms = () => {
     setFormData((prev) => ({
@@ -259,7 +260,7 @@ export const QuotationBuilder = () => {
             {/* Official Offer Specification Box (Cleanly Stacked, Zero Collision) */}
             <div className="flex flex-col items-start md:items-end space-y-2 shrink-0">
               <div className="stamp-badge stamp-approved text-xs">
-                ADMIN COMMERCIAL OFFER
+                OFFICIAL COMMERCIAL OFFER
               </div>
 
               <div className="border border-slate-300 p-4 rounded-xl bg-slate-50/90 text-left md:text-right min-w-[230px] shadow-2xs">

@@ -341,8 +341,10 @@ export const Step1ClientRegister = () => {
                   type="email"
                   placeholder="e.g. ramesh@abcelectricals.com"
                   value={formValues.email}
-                  onChange={(e) => setFormValues({ ...formValues, email: e.target.value })}
-                  className={`w-full px-3.5 py-2.5 text-sm rounded-lg border bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D] transition-colors ${
+                  onChange={(e) =>
+                    setFormValues({ ...formValues, email: e.target.value.toLowerCase().replace(/\s+/g, '') })
+                  }
+                  className={`w-full px-3.5 py-2.5 text-sm rounded-lg border bg-white lowercase focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D] transition-colors ${
                     formErrors.email ? 'border-rose-400 bg-rose-50/20' : 'border-slate-300'
                   }`}
                 />

@@ -295,10 +295,10 @@ export const EnquiryDetails = () => {
             </button>
           )}
 
-          {/* Quotation Generation Button (Available ONLY if Approved) */}
-          {isAdmin && enquiry.approvalStatus === 'Approved' && (
+          {/* Quotation Generation Button (Sales module, Available if Approved & not Won) */}
+          {!isAdmin && enquiry.approvalStatus === 'Approved' && enquiry.commercialStatus !== 'Won' && (
             <Link
-              to={`/admin/quotations/new?enquiryId=${enquiry._id}`}
+              to={`/quotations/new?enquiryId=${enquiry._id}`}
               className="inline-flex items-center px-4 py-2 btn-primary text-white text-xs font-extrabold rounded-xl shadow-md cursor-pointer"
             >
               <FileText className="w-4 h-4 mr-1.5" />
@@ -306,8 +306,13 @@ export const EnquiryDetails = () => {
             </Link>
           )}
 
-          {/* Handover to R&D / Design (If Approved) */}
-          {enquiry.approvalStatus === 'Approved' && !enquiry.handoverDetails?.isHandedOver && (
+          {/* Handover to R&D / Design (Only if Approved and NOT yet sent to PO / handed over / won) */}
+          {enquiry.approvalStatus === 'Approved' &&
+          !enquiry.handoverDetails?.isHandedOver &&
+          !enquiry.poSubmission?.isSubmittedToPO &&
+          !enquiry.hasActiveWorkflow &&
+          !enquiry.hasSalesOrder &&
+          enquiry.commercialStatus !== 'Won' ? (
             <Link
               to={`/enquiries/${enquiry._id}/handover`}
               className="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl shadow-md transition-all cursor-pointer"
@@ -315,7 +320,12 @@ export const EnquiryDetails = () => {
               <Sparkles className="w-4 h-4 mr-1.5" />
               Confirm Order &amp; Handover to R&amp;D
             </Link>
-          )}
+          ) : (enquiry.poSubmission?.isSubmittedToPO || enquiry.hasActiveWorkflow || enquiry.hasSalesOrder || enquiry.handoverDetails?.isHandedOver || enquiry.commercialStatus === 'Won') ? (
+            <span className="inline-flex items-center px-3.5 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold rounded-xl">
+              <CheckCircle2 className="w-4 h-4 mr-1.5" />
+              Sent to PO Team &amp; In Pipeline
+            </span>
+          ) : null}
         </div>
       </div>
 

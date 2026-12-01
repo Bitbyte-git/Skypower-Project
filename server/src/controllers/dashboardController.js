@@ -2,7 +2,9 @@ import { Enquiry } from '../models/Enquiry.js';
 import { Client } from '../models/Client.js';
 import { Quotation } from '../models/Quotation.js';
 import { Followup } from '../models/Followup.js';
+import { SalesOrder } from '../models/SalesOrder.js';
 import { ProjectWorkflow } from '../models/ProjectWorkflow.js';
+import { Approval } from '../models/Approval.js';
 import { DepartmentApproval } from '../models/DepartmentApproval.js';
 import { Department } from '../models/Department.js';
 import { syncPendingEnquiries } from '../services/seedService.js';
@@ -18,6 +20,24 @@ export const getSalesDashboard = async (req, res, next) => {
   try {
     const userId = req.user._id;
     const baseFilter = req.user.role === 'ADMIN' ? {} : { assignedSalesEngineer: userId };
+
+    // Sync commercialStatus = 'Won' for any enquiry with a Completed workflow or confirmed SalesOrder
+    const [completedWfs, activeOrders] = await Promise.all([
+      ProjectWorkflow.find({ overallStatus: PROJECT_WORKFLOW_STATUSES.COMPLETED }).select('enquiryId').lean(),
+      SalesOrder.find({ status: { $ne: 'Cancelled' } }).select('enquiryId').lean()
+    ]);
+    const wonEnquiryIds = [
+      ...new Set([
+        ...completedWfs.map((w) => w.enquiryId).filter(Boolean).map(String),
+        ...activeOrders.map((o) => o.enquiryId).filter(Boolean).map(String)
+      ])
+    ];
+    if (wonEnquiryIds.length > 0) {
+      await Enquiry.updateMany(
+        { _id: { $in: wonEnquiryIds }, commercialStatus: { $ne: COMMERCIAL_STATUSES.WON } },
+        { $set: { commercialStatus: COMMERCIAL_STATUSES.WON } }
+      );
+    }
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -46,7 +66,11 @@ export const getSalesDashboard = async (req, res, next) => {
           $in: [APPROVAL_STATUSES.PENDING_APPROVAL, APPROVAL_STATUSES.SUBMITTED, 'Submitted to Admin']
         }
       }),
-      Enquiry.countDocuments({ ...baseFilter, approvalStatus: APPROVAL_STATUSES.APPROVED }),
+      Enquiry.countDocuments({
+        ...baseFilter,
+        approvalStatus: APPROVAL_STATUSES.APPROVED,
+        commercialStatus: { $ne: COMMERCIAL_STATUSES.WON }
+      }),
       Enquiry.countDocuments({ ...baseFilter, approvalStatus: APPROVAL_STATUSES.RETURNED_FOR_CORRECTION }),
       Enquiry.countDocuments({ ...baseFilter, approvalStatus: APPROVAL_STATUSES.REJECTED }),
       Enquiry.countDocuments({ ...baseFilter, commercialStatus: COMMERCIAL_STATUSES.WON }),
@@ -66,7 +90,40 @@ export const getSalesDashboard = async (req, res, next) => {
         .populate('assignedSalesEngineer', 'name email')
         .sort({ updatedAt: -1, createdAt: -1 })
         .limit(100)
+        .lean()
     ]);
+
+    const enqIds = enquiries.map((e) => e._id);
+    const [workflows, returnApprovals] = enqIds.length
+      ? await Promise.all([
+          ProjectWorkflow.find({ enquiryId: { $in: enqIds } })
+            .select('enquiryId projectTrackingId overallStatus completionPercentage currentDepartmentSequence')
+            .lean(),
+          Approval.find({ enquiryId: { $in: enqIds }, action: 'RETURNED' })
+            .sort({ createdAt: -1 })
+            .select('enquiryId adminRemarks createdAt')
+            .lean()
+        ])
+      : [[], []];
+    const wfMap = {};
+    workflows.forEach((w) => {
+      wfMap[String(w.enquiryId)] = w;
+    });
+    const retMap = {};
+    returnApprovals.forEach((a) => {
+      if (!retMap[String(a.enquiryId)] && a.adminRemarks) {
+        retMap[String(a.enquiryId)] = a.adminRemarks;
+      }
+    });
+    enquiries.forEach((e) => {
+      const wf = wfMap[String(e._id)];
+      if (wf) {
+        e.projectTrackingId = wf.projectTrackingId;
+        e.workflowStatus = wf.overallStatus;
+        e.completionPercentage = wf.completionPercentage;
+      }
+      e.returnNote = retMap[String(e._id)] || e.enquiryRemarks || '';
+    });
 
     return res.status(200).json({
       success: true,

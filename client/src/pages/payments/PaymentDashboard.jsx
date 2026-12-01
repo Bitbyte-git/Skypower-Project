@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/client';
+import { StockAuditPdfQueue } from '../../components/StockAuditPdfQueue';
+import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
+import { AccountantDispatchClearance } from '../../components/AccountantDispatchClearance';
 import {
   CreditCard,
   IndianRupee,
@@ -163,6 +166,15 @@ export const PaymentDashboard = () => {
           </Link>
         </div>
       </div>
+
+      {/* Manufacturing Notes for Accountant */}
+      <ManufacturingTeamNotesBanner />
+
+      {/* QC Completed -> Full Payment & Dispatch Clearance */}
+      <AccountantDispatchClearance />
+
+      {/* Stock Admin PDFs -> Accept & Dispatch to Manufacturing */}
+      <StockAuditPdfQueue mode="ACCOUNTANT" />
 
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-center justify-between">

@@ -26,7 +26,7 @@ import {
 export const SalesOrdersList = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isPOTeam = user?.role === 'PO_TEAM';
+  const isPOTeam = ['PO_TEAM', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'MANUFACTURING'].includes(user?.role);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

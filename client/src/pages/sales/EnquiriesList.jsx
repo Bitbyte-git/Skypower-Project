@@ -293,28 +293,27 @@ export const EnquiriesList = ({ presetStatus = '' }) => {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-bold uppercase text-xs tracking-wider">
-                <th className="py-4 px-5 whitespace-nowrap">ERN Docket</th>
-                <th className="py-4 px-5 whitespace-nowrap">Offer Date</th>
-                <th className="py-4 px-5 min-w-[210px]">Client / Buyer Entity</th>
-                <th className="py-4 px-5 min-w-[250px]">Substation Project Scope</th>
-                <th className="py-4 px-5 whitespace-nowrap">Estimated Value</th>
-                <th className="py-4 px-5 whitespace-nowrap">Admin Approval Gate</th>
-                <th className="py-4 px-5 whitespace-nowrap">Commercial Status</th>
-                <th className="py-4 px-5 text-right whitespace-nowrap">Actions</th>
+              <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
+                <th className="py-3 px-3.5 whitespace-nowrap">ERN &amp; Date</th>
+                <th className="py-3 px-3.5">Client / Buyer</th>
+                <th className="py-3 px-3.5">Project Scope</th>
+                <th className="py-3 px-3.5 text-right whitespace-nowrap">Value</th>
+                <th className="py-3 px-3.5 whitespace-nowrap">Approval Gate</th>
+                <th className="py-3 px-3.5 whitespace-nowrap">Commercial</th>
+                <th className="py-3 px-3.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-slate-400">
+                  <td colSpan={7} className="py-16 text-center text-slate-400">
                     <div className="w-8 h-8 border-3 border-[#1E5BB8] border-t-transparent rounded-full animate-spin mx-auto mb-2.5" />
                     <span className="text-xs font-bold">Filtering Switchgear Requisitions...</span>
                   </td>
                 </tr>
               ) : displayedEnquiries.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center text-slate-400">
+                  <td colSpan={7} className="py-16 text-center text-slate-400">
                     <FileSpreadsheet className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                     <p className="text-sm font-bold text-slate-600">
                       No enquiries found matching "{resolvedStatus || 'the current filter'}".
@@ -330,73 +329,67 @@ export const EnquiriesList = ({ presetStatus = '' }) => {
                     key={enq._id}
                     className="hover:bg-[#F0F5FD]/60 transition-colors duration-150 group cursor-pointer"
                   >
-                    {/* 1. ERN Docket (Unbroken Monospace) */}
-                    <td className="py-4 px-5 whitespace-nowrap">
+                    {/* 1. ERN Docket + Offer Date */}
+                    <td className="py-3 px-3.5 whitespace-nowrap align-middle">
                       <Link
                         to={`/enquiries/${enq._id}`}
-                        className="font-mono font-black text-sm text-[#1E5BB8] hover:underline block"
+                        className="font-mono font-black text-xs text-[#1E5BB8] hover:underline block"
                       >
                         {enq.ern}
                       </Link>
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        {new Date(enq.offerDate || enq.createdAt).toLocaleDateString('en-IN')}
+                      </span>
                     </td>
 
-                    {/* 2. Offer Date */}
-                    <td className="py-4 px-5 whitespace-nowrap text-slate-500 font-mono text-xs">
-                      {new Date(enq.offerDate || enq.createdAt).toLocaleDateString('en-IN')}
-                    </td>
-
-                    {/* 3. Client / Buyer Entity (Clean 2-line stacking) */}
-                    <td className="py-4 px-5 min-w-[210px]">
-                      <div className="font-extrabold text-slate-900 text-sm">
+                    {/* 2. Client / Buyer Entity */}
+                    <td className="py-3 px-3.5 max-w-[190px] align-middle">
+                      <div className="font-bold text-slate-900 text-xs truncate" title={enq.clientId?.companyName}>
                         {enq.clientId?.companyName || 'Not Specified'}
                       </div>
-                      <div className="text-xs text-slate-500 font-medium mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <span>{enq.clientId?.clientLocation || '-'}</span>
+                      <div className="text-[11px] text-slate-500 font-medium mt-0.5 truncate">
+                        {enq.clientId?.clientLocation || '-'}
                         {(enq.customerType || enq.clientId?.customerType) && (
-                          <>
-                            <span className="text-slate-300">•</span>
-                            <span className="text-[#1E5BB8] font-bold">
-                              {enq.customerType || enq.clientId?.customerType}
-                            </span>
-                          </>
+                          <span className="text-[#1E5BB8] font-semibold">
+                            {' • '}
+                            {enq.customerType || enq.clientId?.customerType}
+                          </span>
                         )}
                       </div>
                     </td>
 
-                    {/* 4. Substation Project Scope */}
-                    <td className="py-4 px-5 min-w-[250px] max-w-sm">
-                      <div className="font-extrabold text-slate-800 text-sm truncate">
+                    {/* 3. Substation Project Scope */}
+                    <td className="py-3 px-3.5 max-w-[200px] align-middle">
+                      <div className="font-bold text-slate-800 text-xs truncate" title={enq.project?.projectName}>
                         {enq.project?.projectName || 'Project Not Named'}
                       </div>
-                      <div className="text-xs text-slate-500 truncate mt-0.5">
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5" title={enq.project?.projectScope}>
                         {enq.project?.projectScope || enq.project?.projectLocation || 'Turnkey Engineering Supply'}
                       </div>
                     </td>
 
-                    {/* 5. Estimated Valuation (One Clean Line) */}
-                    <td className="py-4 px-5 whitespace-nowrap font-mono font-black text-base" style={{ color: '#102B50' }}>
-                      <span className="inline-block whitespace-nowrap">
-                        ₹ {Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}
-                      </span>
+                    {/* 4. Estimated Valuation */}
+                    <td className="py-3 px-3.5 whitespace-nowrap text-right font-mono font-black text-sm align-middle" style={{ color: '#102B50' }}>
+                      ₹ {Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}
                     </td>
 
-                    {/* 6. Admin Approval Gate Badge */}
-                    <td className="py-4 px-5 whitespace-nowrap">
+                    {/* 5. Admin Approval Gate Badge */}
+                    <td className="py-3 px-3.5 whitespace-nowrap align-middle">
                       <StatusBadge status={enq.approvalStatus} />
                     </td>
 
-                    {/* 7. Commercial Status Badge */}
-                    <td className="py-4 px-5 whitespace-nowrap">
+                    {/* 6. Commercial Status Badge */}
+                    <td className="py-3 px-3.5 whitespace-nowrap align-middle">
                       <StatusBadge status={enq.commercialStatus} />
                     </td>
 
-                    {/* 8. Action Buttons (Aligned Horizontally, No Vertical Stacking) */}
-                    <td className="py-4 px-5 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end space-x-2">
-                        {/* If Admin and Approved -> Provide Direct Generate Quotation button */}
-                        {isAdmin && enq.approvalStatus === 'Approved' && (
+                    {/* 7. Action Buttons */}
+                    <td className="py-3 px-3.5 text-right whitespace-nowrap align-middle">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {/* Sales generates Quotation once Admin approves */}
+                        {!isAdmin && enq.approvalStatus === 'Approved' && enq.commercialStatus !== 'Won' && (
                           <Link
-                            to={`/admin/quotations/new?enquiryId=${enq._id}`}
+                            to={`/quotations/new?enquiryId=${enq._id}`}
                             className="inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-black btn-primary text-white shadow-xs hover:scale-105 transition-all"
                           >
                             <FileText className="w-3.5 h-3.5 mr-1" />

@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { USER_ROLES } from '../constants/roles.js';
 import {
   getPaymentDashboardStats,
   getOrderPaymentSummary,
@@ -20,8 +21,9 @@ const router = Router();
 // Public / Token-capable PDF download
 router.get('/receipts/:id/pdf', getReceiptPDF);
 
-// Authenticated Routes
+// Authenticated & Finance/Commercial Role Routes
 router.use(requireAuth);
+router.use(requireRoles([USER_ROLES.ACCOUNTANT, USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.SALES]));
 
 // Dashboard Statistics & Overview
 router.get('/dashboard-stats', getPaymentDashboardStats);

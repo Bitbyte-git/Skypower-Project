@@ -303,11 +303,11 @@ export const EngineeringProjectsList = () => {
                         {p.orderNumber}
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900 truncate max-w-[170px]">
-                          {p.customerName}
+                        <div className="font-bold text-slate-700 truncate max-w-[170px]">
+                          Confidential Client
                         </div>
-                        <div className="text-[11px] text-slate-500 font-mono">
-                          {p.customerCode || 'Direct Client'}
+                        <div className="text-[11px] text-slate-400 font-mono">
+                          Protected
                         </div>
                       </td>
                       <td className="py-3.5 px-4 font-medium text-slate-800 max-w-[180px] truncate">
@@ -396,7 +396,7 @@ export const EngineeringProjectsList = () => {
                   >
                     {orders.map((o) => (
                       <option key={o._id} value={o._id}>
-                        {o.orderNumber} — {o.customerName || 'Customer'} — {o.projectTitle} ({o.status})
+                        {o.orderNumber} — {o.projectTitle} ({o.status})
                       </option>
                     ))}
                   </select>

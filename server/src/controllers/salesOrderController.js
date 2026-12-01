@@ -187,8 +187,8 @@ export const getAllOrders = async (req, res) => {
       .populate('quotationId', 'formattedQuotationNumber finalQuotationValue version')
       .populate('createdBy', 'name role email');
 
-    // STRICT DATA SHIELD: PO Team cannot see anything about payment and client details
-    if (req.user?.role === 'PO_TEAM') {
+    // STRICT DATA SHIELD: Technical / Stores / PO roles cannot see payment and client details
+    if (['PO_TEAM', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'MANUFACTURING'].includes(req.user?.role)) {
       orders = orders.map((order) => {
         const o = order.toObject ? order.toObject() : { ...order };
         o.customerName = o.customerCode || 'Protected Client ID';
@@ -240,8 +240,8 @@ export const getOrderById = async (req, res) => {
 
     let orderObj = order.toObject();
 
-    // STRICT DATA SHIELD: PO Team cannot see anything about payment and client details
-    if (req.user?.role === 'PO_TEAM') {
+    // STRICT DATA SHIELD: Technical / Stores / PO roles cannot see payment and client details
+    if (['PO_TEAM', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'MANUFACTURING'].includes(req.user?.role)) {
       const protectedCode = orderObj.customerCode || orderObj.clientId?.clientId || 'Protected Client ID';
       orderObj.customerName = protectedCode;
       orderObj.clientName = protectedCode;

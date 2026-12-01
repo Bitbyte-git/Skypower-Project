@@ -67,6 +67,53 @@ export const ENDPOINTS = {
     RECORD_PAYMENT: (orderId) => `/payments/orders/${orderId}/record`,
     RECORD: '/payments/record',
     SEED: '/payments/seed-samples'
+  },
+
+  // Manufacturing & Production + Stock Audit PDF Flow
+  MANUFACTURING: {
+    SEND_DRAWING_TO_STOCK: (workflowId) => `/manufacturing/drawing/${workflowId}/send-to-stock-admin`,
+    STOCK_AUDIT_PROJECTS: '/manufacturing/stock-audit/projects',
+    UPLOAD_STOCK_PDF: (workflowId) => `/manufacturing/stock-audit/${workflowId}/upload`,
+    ACCOUNTANT_PDF_ACTION: (workflowId) => `/manufacturing/stock-audit/${workflowId}/accountant-action`,
+    JOBS: '/manufacturing/jobs',
+    JOB_BY_ID: (id) => `/manufacturing/jobs/${id}`,
+    DOWNLOAD_PDF: (id) => `/manufacturing/jobs/${id}/download-pdf`,
+    UPDATE_MATERIALS: (id) => `/manufacturing/jobs/${id}/materials`,
+    UPDATE_WORK_TRACKING: (id) => `/manufacturing/jobs/${id}/work-tracking`,
+    ADD_NOTE: (id) => `/manufacturing/jobs/${id}/notes`,
+    RESOLVE_NOTE: (id, noteId) => `/manufacturing/jobs/${id}/notes/${noteId}/resolve`,
+    TEAM_NOTES: '/manufacturing/team-notes',
+    SEND_TO_QC: (id) => `/manufacturing/jobs/${id}/send-to-qc`
+  },
+
+  // 07. Quality & Testing
+  QUALITY: {
+    INSPECTIONS: '/quality/inspections',
+    UPDATE_TEST_CHECK: (id) => `/quality/inspections/${id}/test-check`,
+    ADD_NOTE: (id) => `/quality/inspections/${id}/notes`,
+    RESOLVE_NOTE: (id, noteId) => `/quality/inspections/${id}/notes/${noteId}/resolve`,
+    RELEASE: (id) => `/quality/inspections/${id}/release`
+  },
+
+  // 08. Dispatch & Delivery
+  DELIVERY: {
+    DISPATCHES: '/delivery/dispatches',
+    UPDATE_DISPATCH: (id) => `/delivery/dispatches/${id}`,
+    ACCOUNTANT_PAYMENT_SUBMIT: (inspectionId) => `/delivery/accountant-payment-submit/${inspectionId}`,
+    ADMIN_PAYMENT_ACTION: (inspectionId) => `/delivery/admin-payment-action/${inspectionId}`,
+    ACCOUNTANT_DISPATCH: (inspectionId) => `/delivery/accountant-dispatch/${inspectionId}`
+  },
+
+  // 09. Installation & Services
+  INSTALLATION: {
+    JOBS: '/installation/jobs',
+    UPDATE_JOB: (id) => `/installation/jobs/${id}`,
+    UPLOAD_PHOTO: (id) => `/installation/jobs/${id}/photos`,
+    AFTER_SALES: '/installation/after-sales',
+    UPDATE_AFTER_SALES: (id) => `/installation/after-sales/${id}`,
+    ADD_TICKET: (id) => `/installation/after-sales/${id}/tickets`,
+    RESOLVE_TICKET: (id, ticketId) => `/installation/after-sales/${id}/tickets/${ticketId}/resolve`,
+    ADD_SUPPORT_LOG: (id) => `/installation/after-sales/${id}/logs`
   }
 };
 

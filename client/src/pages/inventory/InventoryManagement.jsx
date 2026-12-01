@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { StockAuditPdfQueue } from '../../components/StockAuditPdfQueue';
+import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
 import {
   Boxes,
   Package,
@@ -388,6 +390,12 @@ export const InventoryManagement = () => {
         <span className="text-slate-400">&gt;</span>
         <span className="text-slate-700 font-bold">Product Master</span>
       </div>
+
+      {/* Manufacturing Notes for Stock Admin */}
+      <ManufacturingTeamNotesBanner />
+
+      {/* Stock Audit PDF Queue (Send to Accountant) */}
+      <StockAuditPdfQueue mode="STOCK_ADMIN" />
 
       {/* 2. Page Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

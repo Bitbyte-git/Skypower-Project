@@ -25,7 +25,7 @@ import { generateNextERN, generateNextClientID, generateNextProjectTrackingID } 
 export const seedDepartments = async () => {
   for (const dept of DEPARTMENTS_LIST) {
     await Department.findOneAndUpdate(
-      { departmentCode: dept.code },
+      { $or: [{ departmentCode: dept.code }, { sequenceNumber: dept.sequence }] },
       {
         departmentCode: dept.code,
         departmentName: dept.name,
@@ -100,13 +100,18 @@ export const SEED_USER_IDS = {
   PO: new mongoose.Types.ObjectId('000000000000000000000003'),
   ACCOUNTANT: new mongoose.Types.ObjectId('000000000000000000000004'),
   STOCK_ADMIN: new mongoose.Types.ObjectId('000000000000000000000005'),
-  DESIGN_ENGINEER: new mongoose.Types.ObjectId('000000000000000000000006')
+  DESIGN_ENGINEER: new mongoose.Types.ObjectId('000000000000000000000006'),
+  MANUFACTURING: new mongoose.Types.ObjectId('000000000000000000000007')
 };
 
 export const seedInitialData = async () => {
   try {
     // 0. Ensure master departments exist
-    await seedDepartments();
+    try {
+      await seedDepartments();
+    } catch (deptErr) {
+      console.warn('[Seed] Department sync warning:', deptErr.message);
+    }
 
     // 1. Ensure System Settings exist
     let settings = await SystemSetting.findOne({ key: 'master_config' });
@@ -239,6 +244,74 @@ export const seedInitialData = async () => {
     } else if (engineerUser.role !== USER_ROLES.DESIGN_ENGINEER) {
       engineerUser.role = USER_ROLES.DESIGN_ENGINEER;
       await engineerUser.save();
+    }
+
+    // 3.5 Ensure Manufacturing & Production User exists
+    let manufacturingUser = await User.findOne({ email: 'manufacturing@skypower.co.in' });
+    if (!manufacturingUser) {
+      manufacturingUser = await User.create({
+        name: 'Arjun Menon (Manufacturing & Production)',
+        email: 'manufacturing@skypower.co.in',
+        password: 'Manufacturing@123',
+        role: USER_ROLES.MANUFACTURING,
+        phone: '9840598405',
+        department: 'Manufacturing & Panel Production'
+      });
+      console.log('[Seed] Sky Power Manufacturing & Production user created: manufacturing@skypower.co.in / Manufacturing@123');
+    } else if (manufacturingUser.role !== USER_ROLES.MANUFACTURING) {
+      manufacturingUser.role = USER_ROLES.MANUFACTURING;
+      await manufacturingUser.save();
+    }
+
+    // 3.6 Ensure Quality & Testing User exists
+    let qcUser = await User.findOne({ email: 'qc@skypower.co.in' });
+    if (!qcUser) {
+      qcUser = await User.create({
+        name: 'Deepak Nair (Quality & Testing)',
+        email: 'qc@skypower.co.in',
+        password: 'Quality@123',
+        role: USER_ROLES.QUALITY_TESTING,
+        phone: '9840698406',
+        department: 'Quality Control & Testing'
+      });
+      console.log('[Seed] Sky Power Quality & Testing user created: qc@skypower.co.in / Quality@123');
+    } else if (qcUser.role !== USER_ROLES.QUALITY_TESTING) {
+      qcUser.role = USER_ROLES.QUALITY_TESTING;
+      await qcUser.save();
+    }
+
+    // 3.7 Ensure Dispatch & Delivery User exists
+    let deliveryUser = await User.findOne({ email: 'delivery@skypower.co.in' });
+    if (!deliveryUser) {
+      deliveryUser = await User.create({
+        name: 'Vikram Singh (Dispatch & Delivery)',
+        email: 'delivery@skypower.co.in',
+        password: 'Delivery@123',
+        role: USER_ROLES.DELIVERY,
+        phone: '9840798407',
+        department: 'Dispatch & Logistics'
+      });
+      console.log('[Seed] Sky Power Dispatch & Delivery user created: delivery@skypower.co.in / Delivery@123');
+    } else if (deliveryUser.role !== USER_ROLES.DELIVERY) {
+      deliveryUser.role = USER_ROLES.DELIVERY;
+      await deliveryUser.save();
+    }
+
+    // 3.8 Ensure Installation & Services User exists
+    let installationUser = await User.findOne({ email: 'installation@skypower.co.in' });
+    if (!installationUser) {
+      installationUser = await User.create({
+        name: 'Senthil Nathan (Installation & Services)',
+        email: 'installation@skypower.co.in',
+        password: 'Install@123',
+        role: USER_ROLES.INSTALLATION,
+        phone: '9840898408',
+        department: 'Site Installation & After-Sales Services'
+      });
+      console.log('[Seed] Sky Power Installation & Services user created: installation@skypower.co.in / Install@123');
+    } else if (installationUser.role !== USER_ROLES.INSTALLATION) {
+      installationUser.role = USER_ROLES.INSTALLATION;
+      await installationUser.save();
     }
 
     // 3.4 Seed initial switchgear stock items if table is empty

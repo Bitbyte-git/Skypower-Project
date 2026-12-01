@@ -1,5 +1,7 @@
 import { Enquiry } from '../models/Enquiry.js';
 import { Client } from '../models/Client.js';
+import { ProjectWorkflow } from '../models/ProjectWorkflow.js';
+import { SalesOrder } from '../models/SalesOrder.js';
 import { generateNextERN } from '../services/counterService.js';
 import { APPROVAL_STATUSES, COMMERCIAL_STATUSES } from '../constants/statuses.js';
 import { USER_ROLES } from '../constants/roles.js';
@@ -157,9 +159,22 @@ export const getEnquiryById = async (req, res, next) => {
       });
     }
 
+    const [wf, so] = await Promise.all([
+      ProjectWorkflow.findOne({ enquiryId: enquiry._id })
+        .select('projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus')
+        .lean(),
+      SalesOrder.findOne({ enquiryId: enquiry._id }).select('_id status').lean()
+    ]);
+
+    const enqObj = enquiry.toObject();
+    enqObj.hasActiveWorkflow = Boolean(wf && wf.currentDepartmentSequence >= 2);
+    enqObj.hasSalesOrder = Boolean(so);
+    enqObj.projectTrackingId = wf?.projectTrackingId || null;
+    enqObj.currentDepartmentCode = wf?.currentDepartmentCode || null;
+
     return res.status(200).json({
       success: true,
-      enquiry
+      enquiry: enqObj
     });
   } catch (err) {
     next(err);

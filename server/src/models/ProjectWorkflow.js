@@ -128,9 +128,12 @@ const projectWorkflowSchema = new mongoose.Schema(
       drawingPdfUploadedByName: { type: String, default: '' },
       adminVerificationStatus: {
         type: String,
-        enum: ['Pending Upload', 'Pending Admin Verification', 'Verified & Approved', 'Revision Required'],
+        enum: ['Pending Upload', 'Pending Admin Verification', 'Sent to Stock Admin', 'Verified & Approved', 'Revision Required'],
         default: 'Pending Upload'
       },
+      sentToStockAdminAt: { type: Date, default: null },
+      sentToStockAdminBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      sentToStockAdminByName: { type: String, default: '' },
       adminVerifiedAt: { type: Date, default: null },
       adminVerifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       adminVerifiedByName: { type: String, default: '' },
@@ -140,6 +143,30 @@ const projectWorkflowSchema = new mongoose.Schema(
       approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       approvedByName: { type: String, default: '' },
       remarks: { type: String, default: '' }
+    },
+    stockAuditDetails: {
+      stockAuditPdfUrl: { type: String, default: '' },
+      stockAuditPdfName: { type: String, default: '' },
+      stockAuditUploadedAt: { type: Date, default: null },
+      stockAuditUploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      stockAuditUploadedByName: { type: String, default: '' },
+      stockAuditStatus: {
+        type: String,
+        enum: [
+          'Pending Upload',
+          'Sent to Accountant',
+          'Accepted by Accountant',
+          'Rejected by Accountant',
+          'Dispatched to Manufacturing'
+        ],
+        default: 'Pending Upload'
+      },
+      accountantReviewedAt: { type: Date, default: null },
+      accountantReviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      accountantReviewedByName: { type: String, default: '' },
+      accountantRemarks: { type: String, default: '' },
+      dispatchedToManufacturingAt: { type: Date, default: null },
+      manufacturingJobId: { type: mongoose.Schema.Types.ObjectId, ref: 'ManufacturingJob', default: null }
     }
   },
   {

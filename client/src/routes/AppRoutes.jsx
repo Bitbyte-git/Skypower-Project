@@ -57,18 +57,11 @@ import { DrawingRegisterList } from '../pages/engineering/DrawingRegisterList';
 import { DrawingSubmissionsList } from '../pages/engineering/DrawingSubmissionsList';
 import { CustomerApprovalsList } from '../pages/engineering/CustomerApprovalsList';
 import { TechnicalClarificationsList } from '../pages/engineering/TechnicalClarificationsList';
+import { ManufacturingDashboard } from '../pages/manufacturing/ManufacturingDashboard';
+import { QualityDashboard } from '../pages/quality/QualityDashboard';
+import { DeliveryDashboard } from '../pages/delivery/DeliveryDashboard';
+import { InstallationDashboard } from '../pages/installation/InstallationDashboard';
 
-// Customer Portal Layout & Pages
-import { CustomerPortalLayout } from '../layouts/CustomerPortalLayout';
-import { CustomerLogin } from '../pages/portal/CustomerLogin';
-import { CustomerActivation } from '../pages/portal/CustomerActivation';
-import { CustomerDashboard } from '../pages/portal/CustomerDashboard';
-import { CustomerOrdersList } from '../pages/portal/CustomerOrdersList';
-import { CustomerOrderDetails } from '../pages/portal/CustomerOrderDetails';
-import { CustomerDocuments } from '../pages/portal/CustomerDocuments';
-import { CustomerPayments } from '../pages/portal/CustomerPayments';
-import { CustomerProfile } from '../pages/portal/CustomerProfile';
-import { CustomerNotifications } from '../pages/portal/CustomerNotifications';
 
 export const AppRoutes = () => {
   const { user, isAuthenticated, loading } = useAuth();
@@ -82,12 +75,15 @@ export const AppRoutes = () => {
   }
 
   const getHomeRoute = () => {
-    if (user?.role === 'CUSTOMER') return '/portal/dashboard';
     if (user?.role === 'ADMIN') return '/admin/dashboard';
     if (user?.role === 'MANAGER') return '/manager/dashboard';
     if (user?.role === 'PO_TEAM') return '/po/tracking';
     if (user?.role === 'ACCOUNTANT') return '/departments/workflow?dept=3';
     if (user?.role === 'STOCK_ADMIN') return '/inventory';
+    if (user?.role === 'MANUFACTURING') return '/manufacturing/dashboard';
+    if (user?.role === 'QUALITY_TESTING') return '/quality/dashboard';
+    if (user?.role === 'DELIVERY') return '/delivery/dashboard';
+    if (user?.role === 'INSTALLATION') return '/installation/dashboard';
     if (user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' || user?.role === 'ENGINEERING_REVIEWER') return '/engineering/dashboard';
     return '/sales/dashboard';
   };
@@ -106,38 +102,8 @@ export const AppRoutes = () => {
         }
       />
 
-      {/* Public Customer Portal Routes */}
-      <Route
-        path="/customer/login"
-        element={
-          isAuthenticated && user?.role === 'CUSTOMER' ? (
-            <Navigate to="/portal/dashboard" replace />
-          ) : isAuthenticated ? (
-            <Navigate to={getHomeRoute()} replace />
-          ) : (
-            <CustomerLogin />
-          )
-        }
-      />
-      <Route path="/portal/login" element={<Navigate to="/customer/login" replace />} />
-      <Route path="/customer/activate" element={<CustomerActivation />} />
-
-      {/* Customer Portal Protected Routes Layout (ROLE: CUSTOMER ONLY) */}
-      <Route element={<ProtectedRoute allowedRoles={['CUSTOMER']} />}>
-        <Route element={<CustomerPortalLayout />}>
-          <Route path="/portal" element={<Navigate to="/portal/dashboard" replace />} />
-          <Route path="/portal/dashboard" element={<CustomerDashboard />} />
-          <Route path="/portal/orders" element={<CustomerOrdersList />} />
-          <Route path="/portal/orders/:id" element={<CustomerOrderDetails />} />
-          <Route path="/portal/documents" element={<CustomerDocuments />} />
-          <Route path="/portal/payments" element={<CustomerPayments />} />
-          <Route path="/portal/profile" element={<CustomerProfile />} />
-          <Route path="/portal/notifications" element={<CustomerNotifications />} />
-        </Route>
-      </Route>
-
       {/* Protected Routes Layout */}
-      <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'SALES', 'PO_TEAM', 'ACCOUNTANT', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'ENGINEERING_MANAGER', 'ENGINEERING_REVIEWER']} />}>
+      <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'SALES', 'PO_TEAM', 'ACCOUNTANT', 'STOCK_ADMIN', 'MANUFACTURING', 'QUALITY_TESTING', 'DELIVERY', 'INSTALLATION', 'DESIGN_ENGINEER', 'ENGINEERING_MANAGER', 'ENGINEERING_REVIEWER']} />}>
         <Route element={<MainLayout />}>
           {/* Default Root Redirect */}
           <Route path="/" element={<Navigate to={getHomeRoute()} replace />} />
@@ -194,6 +160,26 @@ export const AppRoutes = () => {
             <Route path="/manager/dashboard" element={<ManagerDashboard />} />
           </Route>
 
+          {/* Manufacturing & Production */}
+          <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'MANUFACTURING', 'ACCOUNTANT', 'STOCK_ADMIN']} />}>
+            <Route path="/manufacturing/dashboard" element={<ManufacturingDashboard />} />
+          </Route>
+
+          {/* 07. Quality & Testing */}
+          <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'QUALITY_TESTING', 'MANUFACTURING']} />}>
+            <Route path="/quality/dashboard" element={<QualityDashboard />} />
+          </Route>
+
+          {/* 08. Dispatch & Delivery */}
+          <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'DELIVERY', 'QUALITY_TESTING']} />}>
+            <Route path="/delivery/dashboard" element={<DeliveryDashboard />} />
+          </Route>
+
+          {/* 09. Installation & Services */}
+          <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'INSTALLATION', 'DELIVERY']} />}>
+            <Route path="/installation/dashboard" element={<InstallationDashboard />} />
+          </Route>
+
           {/* Universal Workflow Access & Auto-Routing based on User Role */}
           <Route
             path="/workflow"
@@ -227,6 +213,8 @@ export const AppRoutes = () => {
 
             <Route path="/followups" element={<FollowupsList />} />
             <Route path="/quotations" element={<QuotationsList />} />
+            <Route path="/quotations/new" element={<QuotationBuilder />} />
+            <Route path="/admin/quotations/new" element={<QuotationBuilder />} />
             <Route path="/quotations/:id" element={<QuotationDetails />} />
           </Route>
 
@@ -237,7 +225,6 @@ export const AppRoutes = () => {
             <Route path="/admin/enquiries/approved" element={<EnquiriesList key="admin-approved" presetStatus="Approved" />} />
             <Route path="/admin/enquiries/returned" element={<EnquiriesList key="admin-returned" presetStatus="Returned for Correction" />} />
             <Route path="/admin/enquiries/rejected" element={<EnquiriesList key="admin-rejected" presetStatus="Rejected" />} />
-            <Route path="/admin/quotations/new" element={<QuotationBuilder />} />
             <Route path="/admin/users" element={<UserManagement />} />
             <Route path="/admin/settings" element={<MasterSettings />} />
             <Route path="/admin/audit-logs" element={<AuditLogsView />} />

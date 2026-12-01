@@ -70,6 +70,10 @@ export const AuthProvider = ({ children }) => {
     isAccountant: user?.role === 'ACCOUNTANT',
     isStockAdmin: user?.role === 'STOCK_ADMIN' || user?.role === 'ADMIN',
     isDesignEngineer: user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' || user?.role === 'ENGINEERING_REVIEWER',
+    isManufacturing: user?.role === 'MANUFACTURING',
+    isQualityTesting: user?.role === 'QUALITY_TESTING',
+    isDelivery: user?.role === 'DELIVERY',
+    isInstallation: user?.role === 'INSTALLATION',
     isCustomer: user?.role === 'CUSTOMER',
     canManageWorkflows: user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'ACCOUNTANT'
   };

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Lock, Mail, AlertCircle, ArrowRight, Zap, ShieldCheck, ClipboardList, Package, CreditCard, Boxes, Cpu, UserCheck } from 'lucide-react';
+import { Lock, Mail, AlertCircle, ArrowRight, Zap, ShieldCheck, ClipboardList, Package, CreditCard, Boxes, Cpu, UserCheck, Factory, Truck, Wrench } from 'lucide-react';
 
 export const Login = () => {
   const [email, setEmail] = useState('sales@skypower.co.in');
@@ -18,9 +18,7 @@ export const Login = () => {
 
     try {
       const loggedUser = await login(email, password);
-      if (loggedUser.role === 'CUSTOMER') {
-        navigate('/portal/dashboard');
-      } else if (loggedUser.role === 'ADMIN') {
+      if (loggedUser.role === 'ADMIN') {
         navigate('/admin/dashboard');
       } else if (loggedUser.role === 'MANAGER') {
         navigate('/manager/dashboard');
@@ -30,6 +28,14 @@ export const Login = () => {
         navigate('/departments/workflow?dept=3');
       } else if (loggedUser.role === 'STOCK_ADMIN') {
         navigate('/inventory');
+      } else if (loggedUser.role === 'MANUFACTURING') {
+        navigate('/manufacturing/dashboard');
+      } else if (loggedUser.role === 'QUALITY_TESTING') {
+        navigate('/quality/dashboard');
+      } else if (loggedUser.role === 'DELIVERY') {
+        navigate('/delivery/dashboard');
+      } else if (loggedUser.role === 'INSTALLATION') {
+        navigate('/installation/dashboard');
       } else if (loggedUser.role === 'DESIGN_ENGINEER' || loggedUser.role === 'ENGINEERING_MANAGER' || loggedUser.role === 'ENGINEERING_REVIEWER') {
         navigate('/engineering/dashboard');
       } else {
@@ -37,6 +43,23 @@ export const Login = () => {
       }
     } catch (err) {
       setError(err.message || 'Authentication failed. Please verify credentials.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const setInstallationCredentials = async () => {
+    const instEmail = 'installation@skypower.co.in';
+    const instPass = 'Install@123';
+    setEmail(instEmail);
+    setPassword(instPass);
+    setError('');
+    setLoading(true);
+    try {
+      await login(instEmail, instPass);
+      navigate('/installation/dashboard');
+    } catch (err) {
+      setError(err.message || 'Installation & Services login failed.');
     } finally {
       setLoading(false);
     }
@@ -82,6 +105,57 @@ export const Login = () => {
     setEmail('engineer@skypower.co.in');
     setPassword('Engineer@123');
     setError('');
+  };
+
+  const setManufacturingCredentials = async () => {
+    const mfgEmail = 'manufacturing@skypower.co.in';
+    const mfgPass = 'Manufacturing@123';
+    setEmail(mfgEmail);
+    setPassword(mfgPass);
+    setError('');
+    setLoading(true);
+    try {
+      await login(mfgEmail, mfgPass);
+      navigate('/manufacturing/dashboard');
+    } catch (err) {
+      setError(err.message || 'Manufacturing login failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const setQualityTestingCredentials = async () => {
+    const qcEmail = 'qc@skypower.co.in';
+    const qcPass = 'Quality@123';
+    setEmail(qcEmail);
+    setPassword(qcPass);
+    setError('');
+    setLoading(true);
+    try {
+      await login(qcEmail, qcPass);
+      navigate('/quality/dashboard');
+    } catch (err) {
+      setError(err.message || 'Quality & Testing login failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const setDeliveryCredentials = async () => {
+    const delEmail = 'delivery@skypower.co.in';
+    const delPass = 'Delivery@123';
+    setEmail(delEmail);
+    setPassword(delPass);
+    setError('');
+    setLoading(true);
+    try {
+      await login(delEmail, delPass);
+      navigate('/delivery/dashboard');
+    } catch (err) {
+      setError(err.message || 'Dispatch & Delivery login failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -301,6 +375,62 @@ export const Login = () => {
 
               <button
                 type="button"
+                onClick={setManufacturingCredentials}
+                className="col-span-2 sm:col-span-3 flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:-translate-y-0.5"
+                style={{
+                  background: '#FFF7ED',
+                  color: '#C2410C',
+                  border: '2px solid #FED7AA'
+                }}
+              >
+                <Factory className="w-4 h-4" style={{ color: '#EA580C' }} />
+                <span className="font-extrabold">Manufacturing & Production</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={setQualityTestingCredentials}
+                className="col-span-2 sm:col-span-3 flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:-translate-y-0.5"
+                style={{
+                  background: '#F0FDFA',
+                  color: '#0F766E',
+                  border: '2px solid #99F6E4'
+                }}
+              >
+                <ShieldCheck className="w-4 h-4" style={{ color: '#0D9488' }} />
+                <span className="font-extrabold">07. Quality & Testing</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={setDeliveryCredentials}
+                className="col-span-2 sm:col-span-3 flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:-translate-y-0.5"
+                style={{
+                  background: '#EFF6FF',
+                  color: '#1D4ED8',
+                  border: '2px solid #BFDBFE'
+                }}
+              >
+                <Truck className="w-4 h-4" style={{ color: '#2563EB' }} />
+                <span className="font-extrabold">08. Dispatch & Delivery</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={setInstallationCredentials}
+                className="col-span-2 sm:col-span-3 flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:-translate-y-0.5"
+                style={{
+                  background: '#F5F3FF',
+                  color: '#6D28D9',
+                  border: '2px solid #DDD6FE'
+                }}
+              >
+                <Wrench className="w-4 h-4" style={{ color: '#7C3AED' }} />
+                <span className="font-extrabold">09. Installation & Services</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={setAdminCredentials}
                 className="col-span-2 sm:col-span-3 flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:-translate-y-0.5"
                 style={{
@@ -314,20 +444,6 @@ export const Login = () => {
               </button>
             </div>
           </div>
-        </div>
-
-        {/* Customer Portal Entry Link */}
-        <div className="mt-4 bg-white/90 backdrop-blur-xs rounded-2xl border border-blue-200/80 p-4 text-center shadow-xs">
-          <p className="text-xs font-semibold text-slate-700">
-            Are you a Sky Power Switchgears Customer?
-          </p>
-          <Link
-            to="/customer/login"
-            className="mt-1.5 inline-flex items-center text-xs font-extrabold text-blue-700 hover:text-blue-900 hover:underline"
-          >
-            <ShieldCheck className="w-4 h-4 mr-1 text-sky-600" />
-            <span>Open Dedicated Customer Portal →</span>
-          </Link>
         </div>
 
         <p className="mt-4 text-center text-[11px]" style={{ color: '#8495AB' }}>

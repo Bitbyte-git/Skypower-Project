@@ -4,7 +4,11 @@ import { EngineeringDrawing, DRAWING_STATUSES, DRAWING_TYPES } from '../models/E
 import { DrawingSubmission, SUBMISSION_STATUSES } from '../models/DrawingSubmission.js';
 import { TechnicalClarification, CLARIFICATION_STATUSES } from '../models/TechnicalClarification.js';
 import { SalesOrder } from '../models/SalesOrder.js';
+import { ProjectWorkflow } from '../models/ProjectWorkflow.js';
+import { Enquiry } from '../models/Enquiry.js';
+import { PurchaseOrder } from '../models/PurchaseOrder.js';
 import { User } from '../models/User.js';
+import { syncAllEnquiriesToSalesOrders } from '../services/seedService.js';
 import {
   generateNextEngineeringProjectNumber,
   generateNextDrawingNumber,
@@ -191,67 +195,6 @@ export const syncEngineeringProjectForOrder = async (orderOrId, user = null) => 
 
     await project.save();
 
-    // 5 standard switchgear drawings
-    const defaultDrawings = [
-      {
-        type: 'GA',
-        title: `General Arrangement (GA) Drawing - ${primaryProduct.voltageRating || '11kV'} VCB Panel Lineup`,
-        panelNumber: 'Panel 01 - Main Lineup'
-      },
-      {
-        type: 'SLD',
-        title: `Single Line Diagram (SLD) & Power Circuit - ${order.projectTitle}`,
-        panelNumber: 'All Panels'
-      },
-      {
-        type: 'SCHEMATIC',
-        title: 'AC / DC Control & Auxiliary Schematic Diagram',
-        panelNumber: 'Panel 01 - Control Compartment'
-      },
-      {
-        type: 'PROTECTION',
-        title: 'Protection, Metering & CT/PT Secondary Connection Diagram',
-        panelNumber: 'Panel 01 - Relay & Metering Door'
-      },
-      {
-        type: 'FOUNDATION',
-        title: 'Civil Foundation, Cable Trench & Cutout Drawing',
-        panelNumber: 'Civil Scope'
-      }
-    ];
-
-    for (const d of defaultDrawings) {
-      const drawingNumber = await generateNextDrawingNumber(d.type);
-      const dwg = new EngineeringDrawing({
-        drawingNumber,
-        drawingTitle: d.title,
-        drawingType: d.type,
-        projectId: project._id,
-        projectNumber: project.projectNumber,
-        salesOrderId: order._id,
-        panelNumber: d.panelNumber,
-        currentRevision: 'Rev 0',
-        status: DRAWING_STATUSES.IN_PREPARATION,
-        assignedEngineer: project.assignedEngineer,
-        assignedEngineerName: project.assignedEngineerName,
-        plannedDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
-        technicalNotes: 'Standard engineering draft for internal review and customer approval.',
-        revisions: [
-          {
-            revisionNumber: 'Rev 0',
-            revisionDate: new Date(),
-            description: 'Initial engineering draft generated from project scope',
-            changeReason: 'Initial Release',
-            preparedBy: project.assignedEngineer,
-            preparedByName: project.assignedEngineerName,
-            customerApproval: { status: 'Awaiting Submission' }
-          }
-        ],
-        createdBy: engineerId
-      });
-      await dwg.save();
-    }
-
     await recalculateProjectStats(project._id);
 
     order.engineeringProjectId = project._id;
@@ -303,36 +246,80 @@ export const syncEngineeringOrdersController = async (req, res) => {
  * 1. GET /api/engineering/dashboard/stats
  * Dynamic dashboard KPIs, drawing status breakdown, and pending activities
  */
+async function autoSyncMissingEngineeringProjects(user) {
+  try {
+    await syncAllEnquiriesToSalesOrders();
+  } catch (syncErr) {
+    console.error('Error syncing sales orders before engineering sync:', syncErr);
+  }
+  const existingIds = await EngineeringProject.distinct('salesOrderId');
+
+  // Stage >= 3 means PO Team has cleared the project (now at Advance Payment or beyond).
+  // Engineering can start preparation as soon as PO is cleared — no need to wait for payment.
+  const clearedWfs = await ProjectWorkflow.find({
+    currentDepartmentSequence: { $gte: 3 }
+  }).select('enquiryId').lean();
+  const eligibleEnqIds = clearedWfs.map((w) => w.enquiryId).filter(Boolean);
+  if (eligibleEnqIds.length === 0) return false;
+
+  const missingOrders = await SalesOrder.find({
+    _id: { $nin: existingIds },
+    enquiryId: { $in: eligibleEnqIds },
+    status: { $nin: ['Cancelled', 'On Hold'] }
+  }).populate('clientId enquiryId');
+
+  for (const order of missingOrders) {
+    await syncEngineeringProjectForOrder(order, user);
+  }
+  return missingOrders.length > 0;
+}
+
 export const getEngineeringDashboardStats = async (req, res) => {
   try {
-    let projects = await EngineeringProject.find().sort({ updatedAt: -1 });
+    await autoSyncMissingEngineeringProjects(req.user);
 
-    // Auto-sync if no engineering projects exist but sales orders exist
-    if (projects.length === 0) {
-      const orders = await SalesOrder.find().populate('clientId enquiryId');
-      for (const order of orders) {
-        await syncEngineeringProjectForOrder(order, req.user);
-      }
-      projects = await EngineeringProject.find().sort({ updatedAt: -1 });
-    }
+    // Exclude Engineering Projects whose linked SalesOrder is Cancelled or On Hold
+    const cancelledSoIds = await SalesOrder.find({ status: { $in: ['Cancelled', 'On Hold'] } }).distinct('_id');
 
-    const [drawings, submissions, clarifications] = await Promise.all([
+    const projects = await EngineeringProject.find({ salesOrderId: { $nin: cancelledSoIds } })
+      .populate('salesOrderId', 'enquiryId orderNumber status')
+      .sort({ updatedAt: -1 });
+
+    const [drawings, submissions, clarifications, workflows] = await Promise.all([
       EngineeringDrawing.find(),
       DrawingSubmission.find().sort({ submissionDate: -1 }),
-      TechnicalClarification.find({ status: { $nin: ['Resolved', 'Closed'] } }).sort({ dueDate: 1 })
+      TechnicalClarification.find({ status: { $nin: ['Resolved', 'Closed'] } }).sort({ dueDate: 1 }),
+      ProjectWorkflow.find().lean()
     ]);
 
     const totalProjects = projects.length;
-    const drawingsUnderPreparation = drawings.filter(
-      (d) => d.status === DRAWING_STATUSES.IN_PREPARATION || d.status === DRAWING_STATUSES.NOT_STARTED
+    // Use real ProjectWorkflow drawing statuses if no manual EngineeringDrawing records exist
+    const wfPendingUpload = workflows.filter((w) => !w.drawingOADetails?.drawingPdfUrl).length;
+    const wfPendingAdmin = workflows.filter((w) => w.drawingOADetails?.adminVerificationStatus === 'Pending Admin Verification').length;
+    const wfRevision = workflows.filter((w) => w.drawingOADetails?.adminVerificationStatus === 'Revision Required').length;
+    const wfApproved = workflows.filter((w) =>
+      ['Verified & Approved', 'Sent to Stock Admin'].includes(w.drawingOADetails?.adminVerificationStatus)
     ).length;
-    const internalReviewPending = drawings.filter((d) => d.status === DRAWING_STATUSES.INTERNAL_REVIEW).length;
-    const customerSubmissionPending = drawings.filter((d) => d.status === DRAWING_STATUSES.READY_FOR_SUBMISSION).length;
-    const customerApprovalPending = drawings.filter(
-      (d) => d.status === DRAWING_STATUSES.SUBMITTED || d.status === DRAWING_STATUSES.UNDER_CUSTOMER_REVIEW
-    ).length;
-    const revisionRequired = drawings.filter((d) => d.status === DRAWING_STATUSES.REVISION_REQUIRED).length;
-    const approvedDrawings = drawings.filter((d) => d.status === DRAWING_STATUSES.APPROVED).length;
+
+    const useWorkflowCounts = drawings.length === 0;
+    const drawingsUnderPreparation = useWorkflowCounts
+      ? wfPendingUpload
+      : drawings.filter((d) => d.status === DRAWING_STATUSES.IN_PREPARATION || d.status === DRAWING_STATUSES.NOT_STARTED).length;
+    const internalReviewPending = useWorkflowCounts
+      ? wfPendingAdmin
+      : drawings.filter((d) => d.status === DRAWING_STATUSES.INTERNAL_REVIEW).length;
+    const customerSubmissionPending = useWorkflowCounts
+      ? 0
+      : drawings.filter((d) => d.status === DRAWING_STATUSES.READY_FOR_SUBMISSION).length;
+    const customerApprovalPending = useWorkflowCounts
+      ? 0
+      : drawings.filter((d) => d.status === DRAWING_STATUSES.SUBMITTED || d.status === DRAWING_STATUSES.UNDER_CUSTOMER_REVIEW).length;
+    const revisionRequired = useWorkflowCounts
+      ? wfRevision
+      : drawings.filter((d) => d.status === DRAWING_STATUSES.REVISION_REQUIRED).length;
+    const approvedDrawings = useWorkflowCounts
+      ? wfApproved
+      : drawings.filter((d) => d.status === DRAWING_STATUSES.APPROVED).length;
 
     // Check delayed projects (targetDate < now and not fully approved)
     const now = new Date();
@@ -342,34 +329,44 @@ export const getEngineeringDashboardStats = async (req, res) => {
 
     // Drawing Status Summary
     const drawingStatusSummary = {
-      notStarted: drawings.filter((d) => d.status === DRAWING_STATUSES.NOT_STARTED).length,
-      draft: drawings.filter((d) => d.status === DRAWING_STATUSES.IN_PREPARATION).length,
-      inPreparation: drawings.filter((d) => d.status === DRAWING_STATUSES.IN_PREPARATION).length,
+      notStarted: useWorkflowCounts ? 0 : drawings.filter((d) => d.status === DRAWING_STATUSES.NOT_STARTED).length,
+      draft: drawingsUnderPreparation,
+      inPreparation: drawingsUnderPreparation,
       internalReview: internalReviewPending,
       readyForSubmission: customerSubmissionPending,
-      submitted: drawings.filter((d) => d.status === DRAWING_STATUSES.SUBMITTED).length,
+      submitted: customerApprovalPending,
       revisionRequired: revisionRequired,
       approved: approvedDrawings
     };
 
     // Project Progress Overview List (Top 10)
     const projectOverview = projects.slice(0, 10).map((p) => {
-      const total = p.stats?.totalDrawings || 0;
-      const approved = p.stats?.approvedDrawings || 0;
-      const submitted = p.stats?.submittedDrawings || 0;
-      const drawingProgress = total > 0 ? Math.round(((p.stats?.completedDrawings || 0) / total) * 100) : 0;
-      const approvalProgress = total > 0 ? Math.round((approved / total) * 100) : 0;
+      const enqId = p.salesOrderId?.enquiryId ? String(p.salesOrderId.enquiryId) : null;
+      const wf = enqId ? workflows.find((w) => String(w.enquiryId) === enqId) : null;
+      const hasDrawingPdf = Boolean(wf?.drawingOADetails?.drawingPdfUrl);
+      const drawStatus = wf?.drawingOADetails?.adminVerificationStatus;
+
+      const total = hasDrawingPdf ? 1 : (p.stats?.totalDrawings || 0);
+      const approved = hasDrawingPdf
+        ? (['Verified & Approved', 'Sent to Stock Admin'].includes(drawStatus) ? 1 : 0)
+        : (p.stats?.approvedDrawings || 0);
+      const submitted = hasDrawingPdf ? 1 : (p.stats?.submittedDrawings || 0);
+      const drawingProgress = hasDrawingPdf ? 100 : (total > 0 ? Math.round(((p.stats?.completedDrawings || 0) / total) * 100) : 0);
+      const approvalProgress = hasDrawingPdf
+        ? (['Verified & Approved', 'Sent to Stock Admin'].includes(drawStatus) ? 100 : 50)
+        : (total > 0 ? Math.round((approved / total) * 100) : 0);
+      const derivedStatus = hasDrawingPdf && drawStatus ? drawStatus : p.status;
 
       return {
         _id: p._id,
         projectNumber: p.projectNumber,
-        salesOrderId: p.salesOrderId,
+        salesOrderId: p.salesOrderId?._id || p.salesOrderId,
         orderNumber: p.orderNumber,
         customerName: p.customerName,
         customerCode: p.customerCode,
         projectName: p.projectName,
         assignedEngineerName: p.assignedEngineerName || 'Unassigned',
-        status: p.status,
+        status: derivedStatus,
         priority: p.priority,
         targetDate: p.targetDate,
         totalDrawings: total,
@@ -465,17 +462,14 @@ export const getEngineeringDashboardStats = async (req, res) => {
  */
 export const getAllEngineeringProjects = async (req, res) => {
   try {
-    const totalCount = await EngineeringProject.countDocuments();
-    if (totalCount === 0) {
-      const orders = await SalesOrder.find().populate('clientId enquiryId');
-      for (const order of orders) {
-        await syncEngineeringProjectForOrder(order, req.user);
-      }
-    }
+    await autoSyncMissingEngineeringProjects(req.user);
+
+    // Exclude Engineering Projects whose linked SalesOrder is Cancelled or On Hold
+    const cancelledSoIds = await SalesOrder.find({ status: { $in: ['Cancelled', 'On Hold'] } }).distinct('_id');
 
     const { status, priority, search, limit = 50, page = 1 } = req.query;
 
-    const query = {};
+    const query = { salesOrderId: { $nin: cancelledSoIds } };
     if (status && status !== 'ALL') {
       query.status = status;
     }
@@ -763,15 +757,25 @@ export const getEngineeringProjectById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Engineering Project not found.' });
     }
 
-    const [drawings, submissions, clarifications] = await Promise.all([
+    const enqId = project.salesOrderId?.enquiryId;
+
+    const [drawings, submissions, clarifications, workflow, enquiry, purchaseOrder] = await Promise.all([
       EngineeringDrawing.find({ projectId: project._id }).sort({ createdAt: 1 }),
       DrawingSubmission.find({ projectId: project._id }).sort({ submissionDate: -1 }),
-      TechnicalClarification.find({ projectId: project._id }).sort({ createdAt: -1 })
+      TechnicalClarification.find({ projectId: project._id }).sort({ createdAt: -1 }),
+      enqId
+        ? ProjectWorkflow.findOne({ enquiryId: enqId }).populate('enquiryId', 'ern quotationPdfUrl attachments products projectDetails technicalNotes enquiryRemarks poDetails')
+        : Promise.resolve(null),
+      enqId ? Enquiry.findById(enqId).lean() : Promise.resolve(null),
+      enqId ? PurchaseOrder.findOne({ enquiryId: enqId }).lean() : Promise.resolve(null)
     ]);
 
     return res.status(200).json({
       success: true,
       project,
+      workflow,
+      enquiry,
+      purchaseOrder,
       drawings,
       submissions,
       clarifications

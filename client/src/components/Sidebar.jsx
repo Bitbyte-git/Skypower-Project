@@ -28,7 +28,7 @@ import {
 import factoryBuildingImg from '../assets/sky-power-building.png';
 
 export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
-  const { user, isAdmin, isManager, isPOTeam, isAccountant, isStockAdmin, isDesignEngineer } = useAuth();
+  const { user, isAdmin, isManager, isPOTeam, isAccountant, isStockAdmin, isDesignEngineer, isManufacturing, isQualityTesting, isDelivery, isInstallation } = useAuth();
   const location = useLocation();
 
   const getDashboardPath = () => {
@@ -37,6 +37,10 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
     if (isPOTeam) return '/po/tracking';
     if (isAccountant || user?.role === 'ACCOUNTANT') return '/departments/workflow?dept=3';
     if (isStockAdmin || user?.role === 'STOCK_ADMIN') return '/inventory';
+    if (isManufacturing || user?.role === 'MANUFACTURING') return '/manufacturing/dashboard';
+    if (isQualityTesting || user?.role === 'QUALITY_TESTING') return '/quality/dashboard';
+    if (isDelivery || user?.role === 'DELIVERY') return '/delivery/dashboard';
+    if (isInstallation || user?.role === 'INSTALLATION') return '/installation/dashboard';
     if (isDesignEngineer || user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' || user?.role === 'ENGINEERING_REVIEWER') return '/engineering/dashboard';
     return '/sales/dashboard';
   };
@@ -51,11 +55,19 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
         ? 'Advance Payment Queue'
         : isStockAdmin || user?.role === 'STOCK_ADMIN'
         ? 'Inventory & Stores'
+        : isManufacturing || user?.role === 'MANUFACTURING'
+        ? 'Manufacturing Console'
+        : isQualityTesting || user?.role === 'QUALITY_TESTING'
+        ? 'Quality & Testing'
+        : isDelivery || user?.role === 'DELIVERY'
+        ? 'Dispatch & Delivery'
+        : isInstallation || user?.role === 'INSTALLATION'
+        ? 'Installation & Services'
         : isDesignEngineer || user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER'
         ? 'Engineering Console'
         : 'Dashboard',
       path: getDashboardPath(),
-      icon: isAccountant || user?.role === 'ACCOUNTANT' ? CreditCard : (isStockAdmin || user?.role === 'STOCK_ADMIN' ? Boxes : (isDesignEngineer || user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' ? Cpu : LayoutDashboard))
+      icon: isAccountant || user?.role === 'ACCOUNTANT' ? CreditCard : (isStockAdmin || user?.role === 'STOCK_ADMIN' ? Boxes : (isManufacturing || user?.role === 'MANUFACTURING' ? Factory : (isQualityTesting || user?.role === 'QUALITY_TESTING' ? ShieldCheck : (isDelivery || user?.role === 'DELIVERY' ? Truck : (isInstallation || user?.role === 'INSTALLATION' ? Settings : (isDesignEngineer || user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' ? Cpu : LayoutDashboard))))))
     },
     {
       name: '10-Dept Workflow',
@@ -157,9 +169,10 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
     { name: 'Projects', path: '/enquiries', icon: FolderGit2 },
     { name: 'Inventory & Stock', path: '/inventory', icon: Boxes, badge: 'Stock' },
     { name: 'Product Master', path: '/inventory', icon: Cpu },
-    { name: 'Production', path: '/po/tracking', icon: Factory },
-    { name: 'Quality Control', path: '/po/tracking', icon: ShieldCheck },
-    { name: 'Dispatch & Delivery', path: '/po/tracking', icon: Truck },
+    { name: 'Production', path: '/manufacturing/dashboard', icon: Factory, badge: 'Mod 6' },
+    { name: 'Quality Control', path: '/quality/dashboard', icon: ShieldCheck, badge: 'Mod 7' },
+    { name: 'Dispatch & Delivery', path: '/delivery/dashboard', icon: Truck, badge: 'Mod 8' },
+    { name: 'Installation & Services', path: '/installation/dashboard', icon: Settings, badge: 'Mod 9' },
     { name: 'Advance Payment', path: '/departments/workflow?dept=3', icon: CreditCard, badge: 'Stage 3' },
     { name: 'Drawing & OA', path: '/departments/workflow?dept=4', icon: FileText, badge: 'Stage 4' },
     { name: 'Reports & Analytics', path: '/reports', icon: BarChart3 },
@@ -310,6 +323,69 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
                 item.path.startsWith('/payments') ||
                 item.name.toLowerCase().includes('payment');
               if (isPayment) return false;
+            }
+            // Design Engineer: only keep Engineering Console, Engineering Projects, Drawing & OA, 10-Dept Workflow (tracking), Order Tracking, System Setup
+            if (isDesignEngineer && !isAdmin && !isManager) {
+              if (item.name === 'Engineering Dashboard') return false;
+              const allowedPaths = [
+                '/engineering/dashboard',
+                '/engineering/projects',
+                '/departments/workflow?dept=4',
+                '/departments/workflow',
+                '/orders/tracking',
+                '/profile'
+              ];
+              return allowedPaths.includes(item.path);
+            }
+            // Manufacturing & Production: Manufacturing Console, Project Tracking (10-Dept Workflow), Order Tracking & Profile
+            if (isManufacturing && !isAdmin && !isManager) {
+              if (item.name === 'Production') return false;
+              return (
+                item.path === '/manufacturing/dashboard' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
+            }
+            // Quality & Testing: Quality & Testing Console, Project Tracking (10-Dept Workflow), Order Tracking & Profile
+            if (isQualityTesting && !isAdmin && !isManager) {
+              if (item.name === 'Quality Control') return false;
+              return (
+                item.path === '/quality/dashboard' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
+            }
+            // Dispatch & Delivery: Dispatch & Delivery Console, Project Tracking (10-Dept Workflow), Order Tracking & Profile
+            if (isDelivery && !isAdmin && !isManager) {
+              if (item.name === 'Dispatch & Delivery' && item.badge === 'Mod 8') return false;
+              return (
+                item.path === '/delivery/dashboard' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
+            }
+            // Installation & Services: Installation Console, Project Tracking (10-Dept Workflow), Order Tracking & Profile
+            if (isInstallation && !isAdmin && !isManager) {
+              if (item.name === 'Installation & Services' && item.badge === 'Mod 9') return false;
+              return (
+                item.path === '/installation/dashboard' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
+            }
+            // Stock Admin: Inventory & Stores, Project Tracking (10-Dept Workflow), Order Tracking & Profile
+            if (isStockAdmin && !isAdmin && !isManager) {
+              if (item.name === 'Inventory & Stock' || item.name === 'Product Master') return false;
+              return (
+                item.path === '/inventory' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
             }
             return true;
           })

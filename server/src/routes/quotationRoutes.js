@@ -5,7 +5,8 @@ import {
   getQuotations,
   getQuotationById
 } from '../controllers/quotationController.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { USER_ROLES } from '../constants/roles.js';
 import { validate } from '../middleware/validate.js';
 import {
   createQuotationSchema,
@@ -19,9 +20,9 @@ router.use(requireAuth);
 router.get('/', getQuotations);
 router.get('/:id', getQuotationById);
 
-// Admin-only quotation generation & revisions
-router.post('/', requireAdmin, validate(createQuotationSchema), createQuotation);
-router.post('/:id/revise', requireAdmin, validate(reviseQuotationSchema), reviseQuotation);
+// Sales, Manager & Admin quotation generation & revisions
+router.post('/', requireRoles([USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.SALES]), validate(createQuotationSchema), createQuotation);
+router.post('/:id/revise', requireRoles([USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.SALES]), validate(reviseQuotationSchema), reviseQuotation);
 
 export default router;
 

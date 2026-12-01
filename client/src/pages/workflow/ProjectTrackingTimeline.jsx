@@ -25,6 +25,16 @@ export const ProjectTrackingTimeline = () => {
   const { trackingId } = useParams();
   const navigate = useNavigate();
   const { user, isAdmin, isManager, isSales } = useAuth();
+  const hideCommercialAndClient =
+    user?.role === 'STOCK_ADMIN' ||
+    user?.role === 'MANUFACTURING' ||
+    user?.role === 'PO_TEAM' ||
+    user?.role === 'DESIGN_ENGINEER';
+  const hideCommercialAmounts =
+    hideCommercialAndClient ||
+    user?.role === 'INSTALLATION' ||
+    user?.role === 'DELIVERY' ||
+    user?.role === 'QUALITY_TESTING';
 
   const [workflow, setWorkflow] = useState(null);
   const [projectStock, setProjectStock] = useState(null);
@@ -34,6 +44,11 @@ export const ProjectTrackingTimeline = () => {
   useEffect(() => {
     fetchWorkflow();
     fetchProjectStock();
+    const timer = setInterval(() => {
+      fetchWorkflow(true);
+      fetchProjectStock();
+    }, 10000);
+    return () => clearInterval(timer);
   }, [trackingId]);
 
   const fetchProjectStock = async () => {
@@ -47,20 +62,20 @@ export const ProjectTrackingTimeline = () => {
     }
   };
 
-  const fetchWorkflow = async () => {
+  const fetchWorkflow = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await api.get(`/project-workflows/${trackingId}`);
       if (res.success && res.workflow) {
         setWorkflow(res.workflow);
-      } else {
+      } else if (!silent) {
         setError(res.message || 'Unable to load project tracking record');
       }
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Error loading workflow');
+      if (!silent) setError(err.response?.data?.message || err.message || 'Error loading workflow');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -160,8 +175,8 @@ export const ProjectTrackingTimeline = () => {
         </div>
 
         <div className="flex items-center space-x-3 self-end sm:self-auto">
-          {/* Quotation PDF: Only downloadable if client details are accessible */}
-          {enquiry && client.companyName && (
+          {/* Quotation PDF: Only downloadable if client & commercial details are accessible */}
+          {!hideCommercialAndClient && enquiry && client.companyName && (
             <button
               onClick={() => downloadEnquiryPDF(enquiry)}
               className="inline-flex items-center px-3.5 py-2 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-900 text-white shadow-sm transition-all"
@@ -265,6 +280,7 @@ export const ProjectTrackingTimeline = () => {
             <hr className="border-slate-100" />
 
             {/* Client Card (Respects Backend Data Masking) */}
+            {!hideCommercialAndClient && (
             <div>
               <h4 className="text-xs font-black text-slate-700 uppercase tracking-wider mb-2 flex items-center justify-between">
                 <span>Client Identification</span>
@@ -288,6 +304,7 @@ export const ProjectTrackingTimeline = () => {
                 </p>
               </div>
             </div>
+            )}
           </div>
 
           {/* Products Summary Card */}
@@ -462,8 +479,8 @@ export const ProjectTrackingTimeline = () => {
                             </div>
                           )}
 
-                          {/* Advance Payment Details Box for Stage 3 */}
-                          {app.departmentSequence === 3 && workflow.advancePaymentDetails?.amount > 0 && (
+                          {/* Advance Payment Details Box for Stage 3 (Hidden for non-commercial roles) */}
+                          {app.departmentSequence === 3 && !hideCommercialAmounts && workflow.advancePaymentDetails?.amount > 0 && (
                             <div className="mt-2.5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs space-y-1.5">
                               <div className="flex items-center justify-between font-bold text-emerald-950">
                                 <span className="flex items-center space-x-1.5">

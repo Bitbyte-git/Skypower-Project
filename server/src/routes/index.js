@@ -15,7 +15,10 @@ import inventoryRoutes from './inventoryRoutes.js';
 import salesOrderRoutes from './salesOrderRoutes.js';
 import paymentRoutes from './paymentRoutes.js';
 import engineeringRoutes from './engineeringRoutes.js';
-import portalRoutes from './portalRoutes.js';
+import manufacturingRoutes from './manufacturingRoutes.js';
+import qualityRoutes from './qualityRoutes.js';
+import deliveryRoutes from './deliveryRoutes.js';
+import installationRoutes from './installationRoutes.js';
 
 const router = Router();
 
@@ -35,6 +38,9 @@ router.use('/inventory', inventoryRoutes);
 router.use('/orders', salesOrderRoutes);
 router.use('/payments', paymentRoutes);
 router.use('/engineering', engineeringRoutes);
-router.use('/portal', portalRoutes);
+router.use('/manufacturing', manufacturingRoutes);
+router.use('/quality', qualityRoutes);
+router.use('/delivery', deliveryRoutes);
+router.use('/installation', installationRoutes);
 
 export default router;

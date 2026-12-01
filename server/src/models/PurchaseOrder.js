@@ -116,7 +116,8 @@ const purchaseOrderSchema = new mongoose.Schema(
         'BOM Generation',
         'Engineering Cleared',
         'Production Handover',
-        'Completed'
+        'Completed',
+        'Rejected'
       ],
       default: 'Submitted to PO Team',
       index: true

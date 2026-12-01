@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
 import { StatusBadge } from '../../components/StatusBadge';
+import { ActionKpiCard } from '../../components/ActionKpiCard';
 import {
   FileSpreadsheet,
   Clock,
@@ -30,6 +31,30 @@ export const SalesDashboard = () => {
   const [returnedWorkflows, setReturnedWorkflows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [resubmittingId, setResubmittingId] = useState(null);
+  const [hideReturnedBox, setHideReturnedBox] = useState(() => {
+    try { return localStorage.getItem('sales_hide_returned_box') === 'true'; } catch { return false; }
+  });
+  const [dismissedReturnedIds, setDismissedReturnedIds] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('sales_dismissed_returned_ids') || '[]'); } catch { return []; }
+  });
+
+  const toggleHideReturnedBox = (val) => {
+    setHideReturnedBox(val);
+    try { localStorage.setItem('sales_hide_returned_box', String(val)); } catch {}
+  };
+
+  const dismissReturnedItem = (id) => {
+    setDismissedReturnedIds((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id];
+      try { localStorage.setItem('sales_dismissed_returned_ids', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  const restoreDismissedItems = () => {
+    setDismissedReturnedIds([]);
+    try { localStorage.removeItem('sales_dismissed_returned_ids'); } catch {}
+  };
 
   // Interactive filtering states for detail table
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'DRAFT' | 'PENDING' | 'APPROVED' | 'RETURNED' | 'WON'
@@ -120,7 +145,7 @@ export const SalesDashboard = () => {
         return false;
       }
     } else if (activeFilter === 'APPROVED') {
-      if (enq.approvalStatus !== 'Approved') return false;
+      if (enq.approvalStatus !== 'Approved' || enq.commercialStatus === 'Won') return false;
     } else if (activeFilter === 'RETURNED') {
       if (
         enq.approvalStatus !== 'Returned for Correction' &&
@@ -255,197 +280,69 @@ export const SalesDashboard = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {/* Total Enquiries */}
-          <div
+          <ActionKpiCard
+            title="My Enquiries"
+            count={m.myEnquiries || 0}
+            subtitle="Total created"
+            actionHint="Show all enquiries"
+            tone="blue"
+            icon={FileSpreadsheet}
+            active={activeFilter === 'ALL'}
             onClick={() => handleCardClick('ALL')}
-            role="button"
-            tabIndex={0}
-            className={`p-5 rounded-2xl hover-lift cursor-pointer group relative overflow-hidden transition-all duration-200 ${
-              activeFilter === 'ALL'
-                ? 'bg-blue-50/50 ring-2 ring-[#0878C9] border-[#0878C9] shadow-md'
-                : 'bg-white hover:border-[#0878C9]'
-            }`}
-            style={{ border: activeFilter === 'ALL' ? '2px solid #0878C9' : '1px solid #DCE7F3', boxShadow: '0 3px 8px rgba(15,55,100,0.05)' }}
-          >
-            <div className="w-1.5 h-full absolute left-0 top-0" style={{ background: '#0878C9' }} />
-            <div className="flex items-center justify-between text-slate-400 mb-2">
-              <span className="text-xs font-black uppercase tracking-wider text-slate-700">My Enquiries</span>
-              <FileSpreadsheet className={`w-4 h-4 ${activeFilter === 'ALL' ? 'text-[#0878C9]' : 'text-slate-400 group-hover:text-[#0878C9]'} transition-colors`} />
-            </div>
-            <div className="text-3xl font-black text-slate-900 font-mono">
-              {m.myEnquiries || 0}
-            </div>
-            <div className="flex items-center justify-between mt-1.5">
-              <span className="text-xs font-semibold text-slate-400">Total created</span>
-              {activeFilter === 'ALL' && (
-                <span className="text-[10px] font-extrabold text-[#0878C9] bg-white px-1.5 py-0.5 rounded shadow-2xs border border-blue-200">
-                  Active
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Drafts */}
-          <div
+          />
+          <ActionKpiCard
+            title="Drafts"
+            count={m.drafts || 0}
+            subtitle="In progress"
+            actionHint="Finish & submit drafts"
+            needsAction
+            tone="amber"
+            icon={FilePlus2}
+            active={activeFilter === 'DRAFT'}
             onClick={() => handleCardClick('DRAFT')}
-            role="button"
-            tabIndex={0}
-            className={`p-5 rounded-2xl hover-lift cursor-pointer group relative overflow-hidden transition-all duration-200 ${
-              activeFilter === 'DRAFT'
-                ? 'bg-slate-100 ring-2 ring-slate-500 border-slate-500 shadow-md'
-                : 'bg-white hover:border-slate-400'
-            }`}
-            style={{ border: activeFilter === 'DRAFT' ? '2px solid #64748B' : '1px solid #DCE7F3', boxShadow: '0 3px 8px rgba(15,55,100,0.05)' }}
-          >
-            <div className="w-1.5 h-full bg-slate-400 absolute left-0 top-0" />
-            <div className="flex items-center justify-between text-slate-400 mb-2">
-              <span className="text-xs font-black uppercase tracking-wider text-slate-700">Drafts</span>
-              <span className="w-2.5 h-2.5 rounded-full bg-slate-400 group-hover:bg-slate-600 transition-colors" />
-            </div>
-            <div className="text-3xl font-black text-slate-800 font-mono">
-              {m.drafts || 0}
-            </div>
-            <div className="flex items-center justify-between mt-1.5">
-              <span className="text-xs font-semibold text-slate-400">In progress</span>
-              {activeFilter === 'DRAFT' && (
-                <span className="text-[10px] font-extrabold text-slate-700 bg-white px-1.5 py-0.5 rounded shadow-2xs border border-slate-300">
-                  Active
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Pending Approval */}
-          <div
+          />
+          <ActionKpiCard
+            title="Pending Gate"
+            count={m.pending || 0}
+            subtitle="Admin review"
+            actionHint="View enquiries awaiting Admin"
+            tone="amber"
+            icon={Clock}
+            active={activeFilter === 'PENDING'}
             onClick={() => handleCardClick('PENDING')}
-            role="button"
-            tabIndex={0}
-            className={`p-5 rounded-2xl hover-lift cursor-pointer group relative overflow-hidden transition-all duration-200 ${
-              activeFilter === 'PENDING'
-                ? 'bg-amber-50 ring-2 ring-amber-500 border-amber-500 shadow-md'
-                : 'bg-white border-amber-300 hover:border-amber-500'
-            }`}
-            style={{ border: activeFilter === 'PENDING' ? '2px solid #F59E0B' : '1px solid #FCD34D', boxShadow: '0 3px 8px rgba(15,55,100,0.05)' }}
-          >
-            <div className="w-1.5 h-full bg-amber-500 absolute left-0 top-0" />
-            <div className="flex items-center justify-between text-amber-700 mb-2">
-              <span className="text-xs font-black uppercase tracking-wider text-amber-800">Pending Gate</span>
-              <Clock className="w-4 h-4 text-amber-600 group-hover:rotate-45 transition-transform" />
-            </div>
-            <div className="text-3xl font-black text-amber-800 font-mono">
-              {m.pending || 0}
-            </div>
-            <div className="flex items-center justify-between mt-1.5">
-              <span className="text-xs font-bold text-amber-700">Admin review</span>
-              {activeFilter === 'PENDING' ? (
-                <span className="text-[10px] font-extrabold text-amber-800 bg-white px-1.5 py-0.5 rounded shadow-2xs border border-amber-300">
-                  Active
-                </span>
-              ) : (
-                <span className="text-[10px] font-bold text-amber-600 bg-amber-100/60 px-1.5 py-0.2 rounded">
-                  View
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Approved */}
-          <div
+          />
+          <ActionKpiCard
+            title="Approved"
+            count={m.approved || 0}
+            subtitle="Ready for quote"
+            actionHint="Send quotation to client"
+            needsAction
+            tone="emerald"
+            icon={CheckCircle2}
+            active={activeFilter === 'APPROVED'}
             onClick={() => handleCardClick('APPROVED')}
-            role="button"
-            tabIndex={0}
-            className={`p-5 rounded-2xl hover-lift cursor-pointer group relative overflow-hidden transition-all duration-200 ${
-              activeFilter === 'APPROVED'
-                ? 'bg-emerald-50 ring-2 ring-emerald-500 border-emerald-500 shadow-md'
-                : 'bg-white border-emerald-300 hover:border-emerald-500'
-            }`}
-            style={{ border: activeFilter === 'APPROVED' ? '2px solid #10B981' : '1px solid #6EE7B7', boxShadow: '0 3px 8px rgba(15,55,100,0.05)' }}
-          >
-            <div className="w-1.5 h-full bg-emerald-600 absolute left-0 top-0" />
-            <div className="flex items-center justify-between text-emerald-700 mb-2">
-              <span className="text-xs font-black uppercase tracking-wider text-emerald-800">Approved</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
-            </div>
-            <div className="text-3xl font-black text-emerald-800 font-mono">
-              {m.approved || 0}
-            </div>
-            <div className="flex items-center justify-between mt-1.5">
-              <span className="text-xs font-bold text-emerald-700">Ready for quote</span>
-              {activeFilter === 'APPROVED' ? (
-                <span className="text-[10px] font-extrabold text-emerald-800 bg-white px-1.5 py-0.5 rounded shadow-2xs border border-emerald-300">
-                  Active
-                </span>
-              ) : (
-                <span className="text-[10px] font-bold text-emerald-600 bg-emerald-100/60 px-1.5 py-0.2 rounded">
-                  View
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Returned */}
-          <div
+          />
+          <ActionKpiCard
+            title="Returned"
+            count={m.returned || 0}
+            subtitle="Needs action"
+            actionHint="Fix & resubmit returned item"
+            needsAction
+            tone="rose"
+            icon={RotateCcw}
+            active={activeFilter === 'RETURNED'}
             onClick={() => handleCardClick('RETURNED')}
-            role="button"
-            tabIndex={0}
-            className={`p-5 rounded-2xl hover-lift-orange cursor-pointer group relative overflow-hidden transition-all duration-200 ${
-              activeFilter === 'RETURNED'
-                ? 'bg-orange-50 ring-2 ring-[#EE6F2D] border-[#EE6F2D] shadow-md'
-                : 'bg-white border-[#FFD4A8] hover:border-[#EE6F2D]'
-            }`}
-            style={{ border: activeFilter === 'RETURNED' ? '2px solid #EE6F2D' : '1px solid #FFD4A8', boxShadow: '0 3px 8px rgba(15,55,100,0.05)' }}
-          >
-            <div className="w-1.5 h-full bg-[#EE6F2D] absolute left-0 top-0" />
-            <div className="flex items-center justify-between text-[#D65A1A] mb-2">
-              <span className="text-xs font-black uppercase tracking-wider text-[#EE6F2D]">Returned</span>
-              <RotateCcw className="w-4 h-4 text-[#EE6F2D] group-hover:-rotate-90 transition-transform" />
-            </div>
-            <div className="text-3xl font-black text-[#D65A1A] font-mono">
-              {m.returned || 0}
-            </div>
-            <div className="flex items-center justify-between mt-1.5">
-              <span className="text-xs font-bold text-[#EE6F2D]">Needs action</span>
-              {activeFilter === 'RETURNED' ? (
-                <span className="text-[10px] font-extrabold text-[#D65A1A] bg-white px-1.5 py-0.5 rounded shadow-2xs border border-[#FFD4A8]">
-                  Active
-                </span>
-              ) : (
-                <span className="text-[10px] font-bold text-[#EE6F2D] bg-orange-100/60 px-1.5 py-0.2 rounded">
-                  View
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Orders Won */}
-          <div
+          />
+          <ActionKpiCard
+            title="Orders Won"
+            count={m.won || 0}
+            subtitle="To production"
+            actionHint="View won orders"
+            tone="emerald"
+            icon={Trophy}
+            active={activeFilter === 'WON'}
             onClick={() => handleCardClick('WON')}
-            role="button"
-            tabIndex={0}
-            className={`p-5 rounded-2xl hover-lift cursor-pointer group relative overflow-hidden transition-all duration-200 ${
-              activeFilter === 'WON'
-                ? 'bg-emerald-50 ring-2 ring-emerald-700 border-emerald-700 shadow-md'
-                : 'bg-white border-emerald-200 hover:border-emerald-600'
-            }`}
-            style={{ border: activeFilter === 'WON' ? '2px solid #047857' : '1px solid #A7F3D0', boxShadow: '0 3px 8px rgba(15,55,100,0.05)' }}
-          >
-            <div className="w-1.5 h-full bg-emerald-700 absolute left-0 top-0" />
-            <div className="flex items-center justify-between text-slate-400 mb-2">
-              <span className="text-xs font-black uppercase tracking-wider text-emerald-800">Orders Won</span>
-              <Trophy className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
-            </div>
-            <div className="text-3xl font-black text-emerald-800 font-mono">
-              {m.won || 0}
-            </div>
-            <div className="flex items-center justify-between mt-1.5">
-              <span className="text-xs font-bold text-emerald-700">To production</span>
-              {activeFilter === 'WON' && (
-                <span className="text-[10px] font-extrabold text-emerald-800 bg-white px-1.5 py-0.5 rounded shadow-2xs border border-emerald-300">
-                  Active
-                </span>
-              )}
-            </div>
-          </div>
+          />
         </div>
       </div>
 
@@ -510,24 +407,90 @@ export const SalesDashboard = () => {
       </div>
 
       {/* 3.5 RETURNED PROJECTS / REWORK REQUIRED */}
-      {returnedWorkflows.length > 0 && (
-        <div className="bg-rose-50/80 border-2 border-rose-300 rounded-2xl p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-rose-200">
-            <div className="flex items-center space-x-2">
-              <span className="w-3 h-3 rounded-full bg-rose-600 animate-ping" />
-              <h2 className="text-sm font-black text-rose-900 uppercase tracking-wider">
-                Returned Projects / Rework Required ({returnedWorkflows.length})
-              </h2>
-            </div>
-            <span className="text-[11px] font-bold text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full border border-rose-300">
-              Action Required: Correct Specifications & Resubmit
-            </span>
-          </div>
+      {(() => {
+        const visibleReturned = returnedWorkflows.filter((rw) => !dismissedReturnedIds.includes(rw._id));
+        if (returnedWorkflows.length === 0) return null;
 
-          <div className="space-y-3">
-            {returnedWorkflows.map((rw) => {
+        if (hideReturnedBox || visibleReturned.length === 0) {
+          return (
+            <div className="bg-rose-50/70 border border-rose-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center space-x-2 text-rose-800 font-bold">
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span>
+                  Returned Projects / Rework Required ({returnedWorkflows.length})
+                  {visibleReturned.length === 0 && !hideReturnedBox ? ' — All dismissed' : ' — Hidden'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  toggleHideReturnedBox(false);
+                  if (visibleReturned.length === 0) restoreDismissedItems();
+                }}
+                className="px-3 py-1 rounded-lg bg-white hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold cursor-pointer transition-colors"
+              >
+                Show Returned ({returnedWorkflows.length})
+              </button>
+            </div>
+          );
+        }
+
+        return (
+          <div className="bg-rose-50/80 border-2 border-rose-300 rounded-2xl p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-rose-200">
+              <div className="flex items-center space-x-2">
+                <span className="w-3 h-3 rounded-full bg-rose-600 animate-ping" />
+                <h2 className="text-sm font-black text-rose-900 uppercase tracking-wider">
+                  Returned Projects / Rework Required ({visibleReturned.length})
+                </h2>
+              </div>
+              <div className="flex items-center space-x-2">
+                {dismissedReturnedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={restoreDismissedItems}
+                    className="text-[11px] font-bold text-rose-700 underline hover:text-rose-900 cursor-pointer"
+                  >
+                    Restore hidden
+                  </button>
+                )}
+                <span className="text-[11px] font-bold text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full border border-rose-300">
+                  Action Required: Correct Specifications & Resubmit
+                </span>
+                <button
+                  type="button"
+                  onClick={() => toggleHideReturnedBox(true)}
+                  title="Hide returned projects panel"
+                  className="p-1.5 rounded-lg bg-white hover:bg-rose-100 text-rose-700 border border-rose-300 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {visibleReturned.map((rw) => {
               const enq = rw.enquiryId || {};
               const client = enq.clientId || {};
+              const deptCode = rw.lastRejectedDepartmentCode || rw.currentDepartmentCode || '';
+              const DEPT_LABELS = {
+                SALES: '01. Sales & Marketing',
+                PO_TEAM: '02. PO Team',
+                ACCOUNTANT: '03. Accountant / Advance Payment',
+                ACCOUNTS: '03. Accountant / Advance Payment',
+                ENGINEERING: '04. Engineering & Drawing',
+                DESIGN: '04. Engineering & Drawing',
+                STOCK_ADMIN: '05. Stock Admin & Stores',
+                MANUFACTURING: '06. Manufacturing & Production',
+                QUALITY_TESTING: '07. Quality & Testing',
+                DELIVERY: '08. Dispatch & Delivery',
+                INSTALLATION: '09. Installation & Services'
+              };
+              const rejectedByLabel =
+                DEPT_LABELS[deptCode] ||
+                rw.currentDepartmentId?.departmentName ||
+                deptCode ||
+                'Department';
 
               return (
                 <div
@@ -541,7 +504,7 @@ export const SalesDashboard = () => {
                       </span>
                       <span className="text-xs font-bold text-blue-700">ERN: {enq.ern}</span>
                       <span className="text-[11px] font-bold text-rose-700 px-2 py-0.5 rounded bg-rose-50 border border-rose-200">
-                        Rejected by: {rw.lastRejectedDepartmentCode || 'Department'}
+                        Rejected by: {rejectedByLabel}
                       </span>
                     </div>
 
@@ -550,11 +513,13 @@ export const SalesDashboard = () => {
                     </p>
 
                     <div className="text-xs text-rose-900 bg-rose-50 p-2 rounded-lg border border-rose-100 mt-1">
-                      <p>
-                        <strong>Reason:</strong> {rw.rejectionReason}
-                      </p>
-                      <p className="mt-0.5">
-                        <strong>Remarks:</strong> {rw.rejectionRemarks}
+                      {rw.rejectionReason && (
+                        <p>
+                          <strong>Reason:</strong> {rw.rejectionReason}
+                        </p>
+                      )}
+                      <p className={rw.rejectionReason ? 'mt-0.5' : ''}>
+                        <strong>Remarks:</strong> {rw.rejectionRemarks || 'Returned for correction'}
                       </p>
                     </div>
                   </div>
@@ -581,13 +546,23 @@ export const SalesDashboard = () => {
                     >
                       {resubmittingId === rw._id ? 'Resubmitting...' : 'Resubmit for Review'}
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => dismissReturnedItem(rw._id)}
+                      title="Hide this returned item"
+                      className="p-1.5 rounded-lg border border-rose-200 text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );
             })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 4. MASTER DETAILED ENQUIRIES SECTION (High-Density Engineering UI) */}
       <div
@@ -865,13 +840,28 @@ export const SalesDashboard = () => {
                       </td>
 
                       {/* Admin Approval Gate */}
-                      <td className="py-4 px-5 whitespace-nowrap">
-                        <StatusBadge status={enq.approvalStatus || 'Draft'} />
+                      <td className="py-4 px-5">
+                        <div className="space-y-1.5">
+                          <StatusBadge status={enq.approvalStatus || 'Draft'} />
+                          {isReturned && (
+                            <div className="max-w-[240px] px-2.5 py-1.5 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-semibold text-orange-900">
+                              <span className="font-black uppercase text-[10px] text-orange-700 block">Return Note:</span>
+                              {enq.returnNote || enq.enquiryRemarks || 'Returned by Admin for correction'}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       {/* Commercial Status */}
                       <td className="py-4 px-5 whitespace-nowrap">
-                        <StatusBadge status={enq.commercialStatus || 'In Progress'} />
+                        <div className="space-y-1">
+                          <StatusBadge status={enq.workflowStatus === 'Completed' ? 'Completed' : (enq.commercialStatus || 'In Progress')} />
+                          {enq.workflowStatus === 'Completed' && (
+                            <div className="text-[10px] font-bold text-emerald-700">
+                              All 9 Modules Ended (100%)
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       {/* Contextual Action Button */}
@@ -886,7 +876,7 @@ export const SalesDashboard = () => {
                             <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
                           </Link>
 
-                          {isApproved && (
+                          {isApproved && enq.commercialStatus !== 'Won' && (
                             <Link
                               to={`/admin/quotations/new?enquiryId=${enq._id}`}
                               className="inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-colors"

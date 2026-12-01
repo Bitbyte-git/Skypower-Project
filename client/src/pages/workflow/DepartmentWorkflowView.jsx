@@ -33,6 +33,10 @@ import {
 } from 'lucide-react';
 import { downloadEnquiryPDF } from '../../utils/pdfMakerService';
 import { LiveStockDrawer } from '../../components/inventory/LiveStockDrawer';
+import { StockAuditPdfQueue } from '../../components/StockAuditPdfQueue';
+import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
+import { AccountantDispatchClearance } from '../../components/AccountantDispatchClearance';
+import { ActionKpiCard } from '../../components/ActionKpiCard';
 
 const DEPARTMENTS = [
   { sequence: 1, code: 'SALES', name: 'Sales & Marketing', canViewClient: true, canViewCommercial: true },
@@ -68,6 +72,15 @@ export const DepartmentWorkflowView = () => {
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const tabsContainerRef = useRef(null);
+  const queueSectionRef = useRef(null);
+
+  const handleKpiSelect = (status) => {
+    setStatusFilter(status);
+    setSearchParams({ dept: selectedDeptSeq, status });
+    setTimeout(() => {
+      queueSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const scrollTabs = (direction) => {
     if (tabsContainerRef.current) {
@@ -83,6 +96,7 @@ export const DepartmentWorkflowView = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [stats, setStats] = useState(null);
+  const [deptSummary, setDeptSummary] = useState({ pending: 0, accepted: 0, rejected: 0, total: 0 });
   const [stockDrawerOpen, setStockDrawerOpen] = useState(false);
   const [selectedProjectForStock, setSelectedProjectForStock] = useState(null);
 
@@ -123,17 +137,39 @@ export const DepartmentWorkflowView = () => {
     try {
       setLoading(true);
       setError(null);
-      const params = {};
+      const baseParams = {};
       if (selectedDeptSeq !== 'ALL') {
-        params.departmentSequence = selectedDeptSeq;
-        params.departmentCode = activeDept.code;
+        baseParams.departmentSequence = selectedDeptSeq;
+        baseParams.departmentCode = activeDept.code;
       }
+      const params = { ...baseParams };
       if (statusFilter !== 'ALL') {
         params.status = statusFilter;
       }
-      const res = await api.get('/project-workflows', { params });
+
+      const [res, summaryRes] = await Promise.all([
+        api.get('/project-workflows', { params }),
+        statusFilter === 'ALL'
+          ? Promise.resolve(null)
+          : api.get('/project-workflows', { params: baseParams })
+      ]);
+
       if (res.success) {
-        setWorkflows(res.workflows || []);
+        const list = res.workflows || [];
+        setWorkflows(list);
+        const allItems = statusFilter === 'ALL' ? list : (summaryRes?.workflows || list);
+        let pending = 0;
+        let accepted = 0;
+        let rejected = 0;
+        allItems.forEach((w) => {
+          const targetSeq = selectedDeptSeq === 'ALL' ? w.currentDepartmentSequence : Number(selectedDeptSeq);
+          const app = (w.approvals || []).find((a) => a.departmentSequence === targetSeq);
+          const st = app?.status || '';
+          if (st === 'Rejected') rejected += 1;
+          else if (st === 'Accepted') accepted += 1;
+          else if (st === 'Pending' || (w.currentDepartmentSequence === targetSeq && w.overallStatus?.includes('Review'))) pending += 1;
+        });
+        setDeptSummary({ pending, accepted, rejected, total: allItems.length });
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to load project workflows');
@@ -489,6 +525,54 @@ export const DepartmentWorkflowView = () => {
         )}
       </div>
 
+      {/* Clear Role Action KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <ActionKpiCard
+          title="My Pending Work"
+          count={deptSummary.pending}
+          subtitle={isAllStages ? 'All Stages' : `Stage ${activeDept.sequence}`}
+          tone="amber"
+          icon={Clock}
+          needsAction={deptSummary.pending > 0}
+          active={statusFilter === 'Pending'}
+          actionHint="Show only pending work"
+          onClick={() => handleKpiSelect('Pending')}
+        />
+        <ActionKpiCard
+          title="Returned / Rejected"
+          count={deptSummary.rejected}
+          subtitle="Needs Correction"
+          tone="rose"
+          icon={AlertTriangle}
+          needsAction={deptSummary.rejected > 0}
+          active={statusFilter === 'Rejected'}
+          actionHint="Inspect rejected orders"
+          onClick={() => handleKpiSelect('Rejected')}
+        />
+        <ActionKpiCard
+          title="Cleared / Accepted"
+          count={deptSummary.accepted}
+          subtitle="Completed Stage"
+          tone="emerald"
+          icon={CheckCircle2}
+          needsAction={false}
+          active={statusFilter === 'Accepted'}
+          actionHint="View cleared orders"
+          onClick={() => handleKpiSelect('Accepted')}
+        />
+        <ActionKpiCard
+          title="Total in Queue"
+          count={deptSummary.total}
+          subtitle={activeDept.name}
+          tone="blue"
+          icon={Layers}
+          needsAction={false}
+          active={statusFilter === 'ALL'}
+          actionHint="View all in queue"
+          onClick={() => handleKpiSelect('ALL')}
+        />
+      </div>
+
       {/* 10 Department Navigation Tabs (Sequential 1 to 10) */}
       <div className="bg-white rounded-xl border border-slate-200 p-2 shadow-sm relative flex items-center">
         <button
@@ -586,6 +670,15 @@ export const DepartmentWorkflowView = () => {
         </button>
       </div>
 
+      {/* Manufacturing Notes & Stock Admin PDFs -> Accept & Dispatch to Manufacturing */}
+      {(isAccountant || isAdmin || isManager) && (
+        <div className="space-y-4">
+          <ManufacturingTeamNotesBanner />
+          <AccountantDispatchClearance />
+          <StockAuditPdfQueue mode="ACCOUNTANT" />
+        </div>
+      )}
+
       {/* Advance Payment Queue Clarification Notice */}
       {selectedDeptSeq === 3 && (
         <div className="rounded-xl p-3 bg-amber-50/80 border border-amber-200 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-amber-900 shadow-2xs">
@@ -644,7 +737,10 @@ export const DepartmentWorkflowView = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div
+        ref={queueSectionRef}
+        className="scroll-mt-4 bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3"
+      >
         <div className="flex items-center space-x-2">
           <span className="text-xs font-bold text-slate-500">Filter Queue:</span>
           {['ALL', 'Pending', 'Accepted', 'Rejected'].map((status) => (
@@ -768,9 +864,19 @@ export const DepartmentWorkflowView = () => {
                     (a) => a.departmentSequence === (isAllStages ? w.currentDepartmentSequence : selectedDeptSeq)
                   );
                   const isPending = currentApp?.status === 'Pending' || (isCurrentDept && w.overallStatus.includes('Review'));
+                  const isRejected = currentApp?.status === 'Rejected';
 
                   return (
-                    <tr key={w._id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr
+                      key={w._id}
+                      className={`transition-colors ${
+                        isRejected
+                          ? 'bg-rose-50/45 border-l-4 border-l-rose-500 hover:bg-rose-50/70'
+                          : isPending
+                          ? 'bg-amber-50/45 border-l-4 border-l-amber-500 hover:bg-amber-50/70'
+                          : 'hover:bg-slate-50/60'
+                      }`}
+                    >
                       {/* Tracking ID & ERN */}
                       <td className="py-3.5 px-4 align-top">
                         <div className="space-y-1">
@@ -1116,7 +1222,7 @@ export const DepartmentWorkflowView = () => {
             if (e.target === e.currentTarget && !actionModal.submitting) closeActionModal();
           }}
         >
-          <div className="relative bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 my-auto overflow-hidden">
+          <div className="relative bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 my-auto overflow-hidden">
             {/* Modal Header - Sticky */}
             <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white z-10">
               <div className="flex items-center space-x-2.5">
@@ -1145,7 +1251,10 @@ export const DepartmentWorkflowView = () => {
                     {actionModal.type === 'RESUBMIT' && 'Resubmit Project after Rework'}
                   </h3>
                   <p className="text-[11px] text-slate-500 font-medium">
-                    {actionModal.workflow?.projectTrackingId} &bull; {actionModal.workflow?.enquiryId?.clientId?.companyName || 'Sky Power Client'}
+                    {actionModal.workflow?.projectTrackingId} &bull;{' '}
+                    {isDesignEngineer || isPOTeam
+                      ? 'Confidential Client'
+                      : (actionModal.workflow?.enquiryId?.clientId?.companyName || 'Sky Power Client')}
                   </p>
                   {selectedDeptSeq === 3 && (actionModal.type === 'ACCEPT' || actionModal.type === 'REACCEPT') && (
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
@@ -1180,7 +1289,7 @@ export const DepartmentWorkflowView = () => {
             </div>
 
             {/* Modal Scrollable Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4 text-xs">
+            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden flex-1 space-y-4 text-xs">
               <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 flex items-center justify-between">
                 <div>
                   <span className="text-[10px] text-slate-500 font-semibold block">Project Tracking ID</span>
@@ -1514,14 +1623,16 @@ export const DepartmentWorkflowView = () => {
                   </div>
 
                   {/* Summary of Commercial & Scope info */}
-                  <div className="grid grid-cols-2 gap-2 text-xs bg-white p-2.5 rounded-lg border border-blue-100 shadow-2xs">
-                    <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs bg-white p-3 rounded-lg border border-blue-100 shadow-2xs">
+                    <div className="min-w-0">
                       <span className="text-slate-400 font-medium block text-[10px]">Client / Buyer:</span>
                       <span className="font-bold text-slate-900 truncate block">
-                        {actionModal.workflow?.enquiryId?.clientId?.companyName || 'Valued Client'}
+                        {isDesignEngineer || isPOTeam
+                          ? 'Confidential Client'
+                          : (actionModal.workflow?.enquiryId?.clientId?.companyName || 'Valued Client')}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-slate-400 font-medium block text-[10px]">Project Scope:</span>
                       <span className="font-bold text-slate-900 truncate block">
                         {actionModal.workflow?.enquiryId?.project?.projectName || 'Switchgear Engineering'}
@@ -1553,16 +1664,19 @@ export const DepartmentWorkflowView = () => {
 
                     {/* If PDF already uploaded */}
                     {actionModal.drawingOADetails?.drawingPdfUrl ? (
-                      <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                        <div className="flex items-center space-x-2.5">
+                      <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                        <div className="flex items-center space-x-2.5 min-w-0 flex-1">
                           <div className="w-9 h-9 rounded-lg bg-red-100 text-red-600 flex items-center justify-center shrink-0">
                             <FileText className="w-5 h-5 text-red-600" />
                           </div>
-                          <div>
-                            <span className="font-bold text-slate-900 text-xs block">
+                          <div className="min-w-0 flex-1">
+                            <span
+                              className="font-bold text-slate-900 text-xs block truncate"
+                              title={actionModal.drawingOADetails.drawingPdfName || 'Engineering_Drawing.pdf'}
+                            >
                               {actionModal.drawingOADetails.drawingPdfName || 'Engineering_Drawing.pdf'}
                             </span>
-                            <span className="text-[10px] text-slate-500 block">
+                            <span className="text-[10px] text-slate-500 block truncate">
                               Uploaded by: {actionModal.drawingOADetails.drawingPdfUploadedByName || 'Design Engineer'}
                               {actionModal.drawingOADetails.drawingPdfUploadedAt && (
                                 <> &bull; {new Date(actionModal.drawingOADetails.drawingPdfUploadedAt).toLocaleDateString('en-IN')}</>
@@ -1571,7 +1685,7 @@ export const DepartmentWorkflowView = () => {
                           </div>
                         </div>
 
-                        <div className="flex items-center space-x-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <a
                             href={`http://localhost:5000${actionModal.drawingOADetails.drawingPdfUrl}`}
                             target="_blank"

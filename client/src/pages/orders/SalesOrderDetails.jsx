@@ -46,7 +46,7 @@ export const SalesOrderDetails = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
-  const isPOTeam = user?.role === 'PO_TEAM';
+  const isPOTeam = ['PO_TEAM', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'MANUFACTURING'].includes(user?.role);
 
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);

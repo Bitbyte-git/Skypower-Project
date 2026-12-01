@@ -16,7 +16,8 @@ import {
   Eye,
   Filter,
   CreditCard,
-  ArrowRight
+  ArrowRight,
+  XCircle
 } from 'lucide-react';
 
 export const POTrackingView = () => {
@@ -149,6 +150,7 @@ export const POTrackingView = () => {
   ).length;
   const inReviewCount = pos.filter((p) => p.status === 'Under Technical Review' || p.status === 'BOM Generation').length;
   const completedCount = pos.filter((p) => p.status === 'Completed').length;
+  const rejectedCount = pos.filter((p) => p.status === 'Rejected').length;
   const totalCount = pos.length;
 
   const getStatusBadge = (status) => {
@@ -285,7 +287,7 @@ export const POTrackingView = () => {
       )}
 
       {/* Dynamic Action-Oriented KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Card 1: Awaiting My Review & Approval */}
         <button
           type="button"
@@ -359,7 +361,30 @@ export const POTrackingView = () => {
           <p className="text-[11px] text-slate-500 mt-1">Forwarded to Advance Payment</p>
         </button>
 
-        {/* Card 4: Total Queue */}
+        {/* Card 4: Returned / Rejected */}
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'Rejected' ? '' : 'Rejected')}
+          className={`p-4 rounded-2xl text-left transition-all border cursor-pointer ${
+            statusFilter === 'Rejected'
+              ? 'ring-2 ring-rose-600 shadow-md bg-white border-rose-600'
+              : 'bg-white hover:bg-rose-50/40 border-slate-200/90 shadow-xs'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black uppercase tracking-wider text-rose-800">
+              Returned / Rejected
+            </span>
+            <XCircle className="w-4 h-4 text-rose-600" />
+          </div>
+          <div className="mt-2 flex items-baseline space-x-2">
+            <span className="text-3xl font-black text-slate-900 font-mono">{rejectedCount}</span>
+            <span className="text-xs text-rose-700 font-bold">Sent to Sales</span>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-1">Returned for correction</p>
+        </button>
+
+        {/* Card 5: Total Queue */}
         <button
           type="button"
           onClick={() => setStatusFilter('')}
@@ -432,6 +457,7 @@ export const POTrackingView = () => {
             <option value="BOM Generation">BOM Generation</option>
             <option value="Engineering Cleared">Engineering Cleared</option>
             <option value="Completed">Completed ({completedCount})</option>
+            <option value="Rejected">Returned / Rejected ({rejectedCount})</option>
           </select>
         </div>
       </div>
@@ -498,7 +524,14 @@ export const POTrackingView = () => {
                         </td>
                       )}
                       <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                        {getStatusBadge(po.status)}
+                        <div className="flex flex-col items-center gap-1">
+                          {getStatusBadge(po.status)}
+                          {po.status === 'Rejected' && po.timeline?.length > 0 && (
+                            <span className="text-[10px] font-semibold text-rose-700 max-w-[180px] truncate" title={po.timeline[po.timeline.length - 1]?.notes}>
+                              Note: {po.timeline[po.timeline.length - 1]?.notes}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center space-x-1.5">
@@ -548,6 +581,24 @@ export const POTrackingView = () => {
                                 <span>✕ Reject</span>
                               </button>
                             </>
+                          ) : po.status === 'Rejected' ? (
+                            <div className="flex items-center space-x-2">
+                              <span className="inline-flex items-center text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-300 px-2.5 py-1 rounded-lg">
+                                <XCircle className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                                Returned to Sales
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPO(po);
+                                  setNewStatus(po.status);
+                                }}
+                                className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors inline-flex items-center space-x-1 cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Inspect</span>
+                              </button>
+                            </div>
                           ) : (
                             <div className="flex items-center space-x-2">
                               <span className="inline-flex items-center text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 px-2.5 py-1 rounded-lg">
@@ -740,6 +791,12 @@ export const POTrackingView = () => {
             <p className="text-xs text-slate-600">
               Provide the engineering or technical reason why this Purchase Order is being returned to Sales:
             </p>
+
+            {error && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                {error}
+              </div>
+            )}
 
             <textarea
               rows={3}

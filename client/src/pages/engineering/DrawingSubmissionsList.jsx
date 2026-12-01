@@ -119,7 +119,7 @@ export const DrawingSubmissionsList = () => {
                   <tr key={sub._id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-blue-700">{sub.submissionNumber}</td>
                     <td className="py-3.5 px-4 font-mono text-slate-700 font-semibold">{sub.projectNumber}</td>
-                    <td className="py-3.5 px-4 font-bold text-slate-900">{sub.customerName}</td>
+                    <td className="py-3.5 px-4 font-bold text-slate-700">Confidential Client</td>
                     <td className="py-3.5 px-4 text-slate-600">{sub.submissionType}</td>
                     <td className="py-3.5 px-4 text-center font-mono font-bold text-blue-800">
                       {sub.drawings?.length || 0} Dwgs

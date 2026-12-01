@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/client';
+import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
+import { ActionKpiCard } from '../../components/ActionKpiCard';
 import {
   Cpu,
   Layers,
@@ -131,6 +133,7 @@ export const EngineeringDashboard = () => {
 
   return (
     <div className="space-y-6 pb-20">
+      <ManufacturingTeamNotesBanner />
       {/* 1. Header Banner */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -205,119 +208,81 @@ export const EngineeringDashboard = () => {
         </div>
       )}
 
-      {/* 2. 8 Dynamic KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-        {/* Total Projects */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Projects</span>
-            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <FolderGit2 className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-slate-900 font-mono">{kpis.totalProjects}</span>
-            <span className="text-[9px] text-blue-600 font-bold">Active</span>
-          </div>
-        </div>
-
-        {/* Drawings Under Prep */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Under Prep</span>
-            <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Cpu className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-amber-950 font-mono">{kpis.drawingsUnderPreparation}</span>
-            <span className="text-[9px] text-amber-600 font-bold">Drafting</span>
-          </div>
-        </div>
-
-        {/* Internal Review Pending */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Internal Rev</span>
-            <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
-              <ShieldCheck className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-purple-950 font-mono">{kpis.internalReviewPending}</span>
-            <span className="text-[9px] text-purple-600 font-bold">Review</span>
-          </div>
-        </div>
-
-        {/* Customer Submission Pending */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Sub Pending</span>
-            <div className="w-7 h-7 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center">
-              <Send className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-sky-950 font-mono">{kpis.customerSubmissionPending}</span>
-            <span className="text-[9px] text-sky-600 font-bold">Ready</span>
-          </div>
-        </div>
-
-        {/* Customer Approval Pending */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Cust Review</span>
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Clock className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-indigo-950 font-mono">{kpis.customerApprovalPending}</span>
-            <span className="text-[9px] text-indigo-600 font-bold">Submitted</span>
-          </div>
-        </div>
-
-        {/* Revision Required */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Revision Req</span>
-            <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
-              <RotateCcw className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-rose-950 font-mono">{kpis.revisionRequired}</span>
-            <span className="text-[9px] text-rose-600 font-bold">Rework</span>
-          </div>
-        </div>
-
-        {/* Approved Drawings */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Approved</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-emerald-950 font-mono">{kpis.approvedDrawings}</span>
-            <span className="text-[9px] text-emerald-600 font-bold">Cleared</span>
-          </div>
-        </div>
-
-        {/* Delayed Projects */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-2xs hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Delayed</span>
-            <div className="w-7 h-7 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
-              <AlertTriangle className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-black text-red-950 font-mono">{kpis.delayedProjects}</span>
-            <span className="text-[9px] text-red-600 font-bold">Overdue</span>
-          </div>
-        </div>
+      {/* 2. 8 Dynamic KPI Cards — Highlighted ActionKpiCards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <ActionKpiCard
+          title="PROJECTS"
+          count={kpis.totalProjects}
+          subtitle="Active"
+          tone="blue"
+          icon={FolderGit2}
+          needsAction={kpis.totalProjects > 0}
+          actionHint="View all projects"
+          to="/engineering/projects"
+        />
+        <ActionKpiCard
+          title="UNDER PREP"
+          count={kpis.drawingsUnderPreparation}
+          subtitle="Drafting"
+          tone="amber"
+          icon={Cpu}
+          needsAction={kpis.drawingsUnderPreparation > 0}
+          actionHint="Prepare drawings"
+          to="/engineering/projects"
+        />
+        <ActionKpiCard
+          title="INTERNAL REV"
+          count={kpis.internalReviewPending}
+          subtitle="Review"
+          tone="violet"
+          icon={ShieldCheck}
+          needsAction={kpis.internalReviewPending > 0}
+          actionHint="Review pending drawings"
+        />
+        <ActionKpiCard
+          title="SUB PENDING"
+          count={kpis.customerSubmissionPending}
+          subtitle="Ready"
+          tone="blue"
+          icon={Send}
+          needsAction={kpis.customerSubmissionPending > 0}
+          actionHint="Submit to customer"
+        />
+        <ActionKpiCard
+          title="CUST REVIEW"
+          count={kpis.customerApprovalPending}
+          subtitle="Submitted"
+          tone="indigo"
+          icon={Clock}
+          needsAction={kpis.customerApprovalPending > 0}
+          actionHint="Awaiting customer response"
+        />
+        <ActionKpiCard
+          title="REVISION REQ"
+          count={kpis.revisionRequired}
+          subtitle="Rework"
+          tone="rose"
+          icon={RotateCcw}
+          needsAction={kpis.revisionRequired > 0}
+          actionHint="Fix revision requests"
+        />
+        <ActionKpiCard
+          title="APPROVED"
+          count={kpis.approvedDrawings}
+          subtitle="Cleared"
+          tone="emerald"
+          icon={CheckCircle2}
+          needsAction={false}
+        />
+        <ActionKpiCard
+          title="DELAYED"
+          count={kpis.delayedProjects}
+          subtitle="Overdue"
+          tone="rose"
+          icon={AlertTriangle}
+          needsAction={kpis.delayedProjects > 0}
+          actionHint="Resolve overdue projects"
+        />
       </div>
 
       {/* 3. Drawing Status Summary Pills */}
@@ -434,7 +399,7 @@ export const EngineeringDashboard = () => {
                           {p.projectName}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate max-w-[170px]">
-                          {p.customerName} ({p.orderNumber})
+                          Order: {p.orderNumber}
                         </div>
                       </td>
                       <td className="py-3 px-3 text-slate-700">
