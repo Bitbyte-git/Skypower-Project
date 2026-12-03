@@ -68,14 +68,31 @@ export async function downloadEnquiryPDF(enquiryData) {
   }
 
   // Client Details
-  const client = enquiryData.clientId || enquiryData.client || {};
-  const companyName = client.companyName || 'Sivili Engineering Construction';
+  const rawClient = enquiryData.clientId || enquiryData.client || {};
+  const client = typeof rawClient === 'object' ? rawClient : {};
+  const companyName =
+    client.companyName ||
+    client.clientName ||
+    client.name ||
+    enquiryData.clientName ||
+    '';
+  const contactPerson = client.contactPerson || '';
+  const contactPhone = client.mobile || client.officePhone || '';
+  const contactEmail = client.email || '';
+  const gstNumber = client.gstNumber || '';
+  const billingAddr = [
+    client.billingAddress?.street,
+    client.billingAddress?.city,
+    client.billingAddress?.state,
+    client.billingAddress?.postalCode
+  ].filter(Boolean).join(', ');
   const siteAddress =
     enquiryData.project?.projectSiteAddress ||
+    enquiryData.project?.projectLocation ||
     client.siteAddress ||
+    billingAddr ||
     client.clientLocation ||
-    client.billingAddress?.city ||
-    'Kancheepuram, Tamil Nadu.';
+    '';
 
   // Commercial Pricing & Totals
   const comm = enquiryData.commercialPricing || {};
@@ -306,11 +323,32 @@ export async function downloadEnquiryPDF(enquiryData) {
         margin: [0, 5, 0, 16]
       },
 
-      // Recipient (Client ID Only - Client company identity shielded)
+      // Recipient (Full Client & Company Details)
       {
         stack: [
           { text: 'To,', fontSize: 8.5, color: '#000000' },
-          { text: `Client ID: ${clientIdTag}`, fontSize: 9, bold: true, color: '#062B59', margin: [0, 2, 0, 0] }
+          ...(companyName && companyName !== '*** CONFIDENTIAL CLIENT ***'
+            ? [{ text: companyName, fontSize: 9.5, bold: true, color: '#062B59', margin: [0, 2, 0, 0] }]
+            : []),
+          { text: `Client ID: ${clientIdTag}`, fontSize: 8, bold: true, color: '#1E3A5F', margin: [0, 2, 0, 0] },
+          ...(siteAddress
+            ? [{ text: siteAddress, fontSize: 8, color: '#1F2937', margin: [0, 2, 0, 0] }]
+            : []),
+          ...(contactPerson || contactPhone || contactEmail
+            ? [{
+                text: [
+                  contactPerson ? `Kind Attn: ${contactPerson}` : '',
+                  contactPhone ? `Ph: ${contactPhone}` : '',
+                  contactEmail ? `Email: ${contactEmail}` : ''
+                ].filter(Boolean).join('  |  '),
+                fontSize: 8,
+                color: '#374151',
+                margin: [0, 2, 0, 0]
+              }]
+            : []),
+          ...(gstNumber
+            ? [{ text: `GSTIN: ${gstNumber}`, fontSize: 8, bold: true, color: '#374151', margin: [0, 2, 0, 0] }]
+            : [])
         ],
         margin: [0, 0, 0, 14]
       },
