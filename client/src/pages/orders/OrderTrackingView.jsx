@@ -245,7 +245,7 @@ export const OrderTrackingView = () => {
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span>Enquiries & Requisitions Pipeline</span>
             <span className={`px-2 py-0.2 rounded-full text-[11px] font-mono ${activeTab === 'enquiries' ? 'bg-blue-900 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              {enquiries.length}
+              {workflows.length}
             </span>
           </button>
         </div>
@@ -285,28 +285,34 @@ export const OrderTrackingView = () => {
           </p>
 
           <div className="space-y-2 pt-1">
-            {filteredEnquiries.map((enq) => {
-              const step = getEnquiryStepInfo(enq);
+            {filteredEnquiries.map((w) => {
+              const enq = w.enquiryId || {};
+              const seq = w.currentDepartmentSequence || 1;
               return (
                 <div
-                  key={enq._id}
+                  key={w._id}
                   className="bg-white rounded-xl p-4 border border-amber-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center space-x-2 flex-wrap">
                       <span className="font-mono text-sm font-black text-[#0878C9]">
-                        {enq.ern}
+                        {w.projectTrackingId}
                       </span>
+                      {enq.ern && (
+                        <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                          {enq.ern}
+                        </span>
+                      )}
                       {!hideCommercialAndClient && (
                         <>
                           <span className="text-xs text-slate-400">•</span>
                           <span className="font-bold text-slate-900 text-xs">
-                            {enq.clientId?.companyName || enq.clientName || 'Client'}
+                            {enq.clientId?.companyName || 'Client'}
                           </span>
                         </>
                       )}
-                      <span className={`text-[11px] font-bold px-2 py-0.2 rounded-full border ${step.badge}`}>
-                        {enq.approvalStatus || 'Draft'}
+                      <span className="text-[11px] font-bold px-2 py-0.2 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
+                        Stage {seq}/10 • {DEPT_NAMES[seq] || w.currentDepartmentCode}
                       </span>
                     </div>
 
@@ -314,26 +320,15 @@ export const OrderTrackingView = () => {
                       Project: <strong className="text-slate-800">{enq.project?.projectName || 'Switchboard Project'}</strong>
                       {!hideCommercialAmounts && enq.expectedProjectValue ? ` • Est. Value: ₹${Number(enq.expectedProjectValue).toLocaleString('en-IN')}` : ''}
                     </p>
-
-                    <p className="text-[11px] text-amber-700 italic">
-                      {step.desc}
-                    </p>
                   </div>
 
                   <div className="flex items-center space-x-2 shrink-0">
                     <Link
-                      to={`/projects/tracking/${enq.ern}`}
+                      to={`/projects/tracking/${w.projectTrackingId}`}
                       className="px-3.5 py-2 bg-[#0878C9] hover:bg-[#065b99] text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center space-x-1"
                     >
                       <span>Track Project Timeline</span>
                       <ChevronRight className="w-3.5 h-3.5" />
-                    </Link>
-
-                    <Link
-                      to={`/enquiries/${enq._id}`}
-                      className="px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl transition-colors"
-                    >
-                      View Docket
                     </Link>
                   </div>
                 </div>
