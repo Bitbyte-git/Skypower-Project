@@ -5,6 +5,8 @@ import { Quotation } from '../models/Quotation.js';
 import { Enquiry } from '../models/Enquiry.js';
 import { Client } from '../models/Client.js';
 import { SystemSetting } from '../models/SystemSetting.js';
+import { ProjectWorkflow } from '../models/ProjectWorkflow.js';
+import { syncAllEnquiriesToSalesOrders } from '../services/seedService.js';
 import { generateNextSalesOrderNumber, generateNextOrderAcknowledgementNumber } from '../services/counterService.js';
 import { generateOrderAcknowledgementPDF } from '../services/orderPdfService.js';
 
@@ -177,6 +179,8 @@ export const getAllOrders = async (req, res) => {
       ];
     }
 
+    await syncAllEnquiriesToSalesOrders().catch(() => {});
+
     const skip = (Number(page) - 1) * Number(limit);
     const totalCount = await SalesOrder.countDocuments(filter);
     let orders = await SalesOrder.find(filter)
@@ -187,10 +191,25 @@ export const getAllOrders = async (req, res) => {
       .populate('quotationId', 'formattedQuotationNumber finalQuotationValue version')
       .populate('createdBy', 'name role email');
 
-    // STRICT DATA SHIELD: Technical / Stores / PO roles cannot see payment and client details
-    if (['PO_TEAM', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'MANUFACTURING'].includes(req.user?.role)) {
-      orders = orders.map((order) => {
-        const o = order.toObject ? order.toObject() : { ...order };
+    // Attach live 10-Dept ProjectWorkflow summary to every order
+    const enqIds = orders.map((o) => o.enquiryId).filter(Boolean);
+    const wfs = enqIds.length > 0
+      ? await ProjectWorkflow.find({ enquiryId: { $in: enqIds } })
+          .select('enquiryId projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus completionPercentage lastRejectedDepartmentCode')
+          .lean()
+      : [];
+    const wfMap = {};
+    wfs.forEach((w) => {
+      wfMap[String(w.enquiryId)] = w;
+    });
+
+    const isRestrictedRole = ['PO_TEAM', 'STOCK_ADMIN', 'DESIGN_ENGINEER', 'MANUFACTURING'].includes(req.user?.role);
+    orders = orders.map((order) => {
+      const o = order.toObject ? order.toObject() : { ...order };
+      o.workflow = wfMap[String(o.enquiryId)] || null;
+
+      // STRICT DATA SHIELD: Technical / Stores / PO roles cannot see payment and client details
+      if (isRestrictedRole) {
         o.customerName = o.customerCode || 'Protected Client ID';
         o.clientName = o.customerCode || 'Protected Client ID';
         if (o.clientId && typeof o.clientId === 'object') {
@@ -205,9 +224,9 @@ export const getAllOrders = async (req, res) => {
           o.customerPO.poValue = 0;
           o.customerPO.paymentTerms = 'Commercial Desk';
         }
-        return o;
-      });
-    }
+      }
+      return o;
+    });
 
     return res.status(200).json({
       success: true,
