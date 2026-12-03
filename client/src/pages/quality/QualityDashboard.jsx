@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
 import { ActionKpiCard } from '../../components/ActionKpiCard';
@@ -363,7 +363,7 @@ export const QualityDashboard = () => {
                     <div className="flex flex-wrap gap-2">
                       {wf?.drawingOADetails?.drawingPdfUrl && (
                         <a
-                          href={wf.drawingOADetails.drawingPdfUrl}
+                          href={getFileUrl(wf.drawingOADetails.drawingPdfUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-100 text-blue-700 border border-blue-200"
@@ -374,7 +374,7 @@ export const QualityDashboard = () => {
                       )}
                       {job?.stockAuditPdfUrl && (
                         <a
-                          href={job.stockAuditPdfUrl}
+                          href={getFileUrl(job.stockAuditPdfUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-100 text-emerald-700 border border-emerald-200"

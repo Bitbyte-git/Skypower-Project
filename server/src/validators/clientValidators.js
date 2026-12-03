@@ -26,7 +26,7 @@ export const clientSchema = z.object({
       .string()
       .trim()
       .toLowerCase()
-      .max(30, 'Email ID cannot exceed 30 characters')
+      .max(100, 'Email ID cannot exceed 100 characters')
       .optional()
       .or(z.literal('')),
     siteAddress: z

@@ -12,6 +12,7 @@ import {
 } from '../constants/statuses.js';
 import { USER_ROLES } from '../constants/roles.js';
 import { syncEngineeringProjectForOrder } from './engineeringController.js';
+import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 
 // Departments permitted to view full client identity and contact information
 // STRICT RULE: Sales & Marketing, Accountant, Drawing/OA, Delivery, and Installation visualize client details.
@@ -1022,7 +1023,12 @@ export const uploadWorkflowDrawingPdf = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
     }
 
-    const drawingPdfUrl = `/uploads/${req.file.filename}`;
+    const cloudRes = await uploadImageToCloudinary(
+      req.file.path,
+      req.file.filename,
+      'skypower_erp/drawing_pdfs'
+    );
+    const drawingPdfUrl = cloudRes.url;
     const drawingPdfName = req.file.originalname;
 
     let meta = {};

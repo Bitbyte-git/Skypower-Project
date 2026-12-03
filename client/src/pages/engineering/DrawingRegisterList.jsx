@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import {
   Layers,
   Search,
@@ -213,7 +213,7 @@ export const DrawingRegisterList = () => {
                     <td className="py-3.5 px-4 text-center">
                       {d.fileUrl ? (
                         <a
-                          href={d.fileUrl}
+                          href={getFileUrl(d.fileUrl)}
                           target="_blank"
                           rel="noreferrer"
                           className="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg inline-flex items-center text-[11px] font-bold transition-colors"

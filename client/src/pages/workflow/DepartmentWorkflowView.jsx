@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import {
   Building2,
@@ -1015,7 +1015,7 @@ export const DepartmentWorkflowView = () => {
                                 </div>
                                 {w.drawingOADetails?.drawingPdfUrl ? (
                                   <a
-                                    href={`http://localhost:5000${w.drawingOADetails.drawingPdfUrl}`}
+                                    href={getFileUrl(w.drawingOADetails.drawingPdfUrl)}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="inline-flex items-center text-[10px] font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-1.5 py-0.5 rounded transition-colors"
@@ -1687,7 +1687,7 @@ export const DepartmentWorkflowView = () => {
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <a
-                            href={`http://localhost:5000${actionModal.drawingOADetails.drawingPdfUrl}`}
+                            href={getFileUrl(actionModal.drawingOADetails.drawingPdfUrl)}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded transition-colors"

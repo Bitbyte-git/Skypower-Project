@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import api from '../api/client';
+import api, { getFileUrl } from '../api/client';
 import { ENDPOINTS } from '../api/endpoints';
 import {
   ShieldCheck,
@@ -213,7 +213,7 @@ export const AccountantDispatchClearance = () => {
                 <div className="flex flex-wrap gap-2 shrink-0">
                   {proof.screenshotUrl && (
                     <a
-                      href={proof.screenshotUrl}
+                      href={getFileUrl(proof.screenshotUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300"
@@ -224,7 +224,7 @@ export const AccountantDispatchClearance = () => {
                   )}
                   {dispatch?.deliveryPdfUrl && (
                     <a
-                      href={dispatch.deliveryPdfUrl}
+                      href={getFileUrl(dispatch.deliveryPdfUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-100 text-blue-700 border border-blue-200"

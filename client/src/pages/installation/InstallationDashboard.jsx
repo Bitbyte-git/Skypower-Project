@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
 import { ActionKpiCard } from '../../components/ActionKpiCard';
@@ -486,7 +486,7 @@ export const InstallationDashboard = () => {
                   <div className="flex items-center space-x-3 shrink-0">
                     {job.deliveryDispatchId?.deliveryPdfUrl && (
                       <a
-                        href={job.deliveryDispatchId.deliveryPdfUrl}
+                        href={getFileUrl(job.deliveryDispatchId.deliveryPdfUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
@@ -549,17 +549,17 @@ export const InstallationDashboard = () => {
                         ))}
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {job.deliveryDispatchId?.deliveryPdfUrl && (
-                            <a href={job.deliveryDispatchId.deliveryPdfUrl} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px] hover:bg-blue-100">
+                            <a href={getFileUrl(job.deliveryDispatchId.deliveryPdfUrl)} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px] hover:bg-blue-100">
                               Delivery PDF
                             </a>
                           )}
                           {job.projectWorkflowId?.drawingOADetails?.drawingPdfUrl && (
-                            <a href={job.projectWorkflowId.drawingOADetails.drawingPdfUrl} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px] hover:bg-indigo-100">
+                            <a href={getFileUrl(job.projectWorkflowId.drawingOADetails.drawingPdfUrl)} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px] hover:bg-indigo-100">
                               Drawing PDF
                             </a>
                           )}
                           {job.projectWorkflowId?.stockAuditDetails?.stockAuditPdfUrl && (
-                            <a href={job.projectWorkflowId.stockAuditDetails.stockAuditPdfUrl} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px] hover:bg-emerald-100">
+                            <a href={getFileUrl(job.projectWorkflowId.stockAuditDetails.stockAuditPdfUrl)} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px] hover:bg-emerald-100">
                               Stock PDF
                             </a>
                           )}
@@ -853,7 +853,7 @@ export const InstallationDashboard = () => {
                             {job.sitePhotos.map((ph, idx) => (
                               <a
                                 key={idx}
-                                href={ph.url}
+                                href={getFileUrl(ph.url)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="block rounded-xl border border-slate-200 overflow-hidden hover:opacity-90"

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
 import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
@@ -125,7 +125,7 @@ export const ManufacturingDashboard = () => {
       const res = await api.post(ENDPOINTS.MANUFACTURING.DOWNLOAD_PDF(job._id));
       const pdfUrl = res?.stockAuditPdfUrl || res?.data?.stockAuditPdfUrl || job.stockAuditPdfUrl;
       if (pdfUrl) {
-        window.open(pdfUrl, '_blank', 'noopener,noreferrer');
+        window.open(getFileUrl(pdfUrl), '_blank', 'noopener,noreferrer');
       }
       showToast(`PDF downloaded for ${job.jobNumber}. Ready to start production.`);
       fetchJobs();

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../api/client';
+import api, { getFileUrl } from '../api/client';
 import { ENDPOINTS } from '../api/endpoints';
 import {
   Activity,
@@ -220,7 +220,7 @@ export const AdminAllTeamsMonitor = () => {
                       <div className="font-bold text-slate-800">{draw.adminVerificationStatus || 'Pending Upload'}</div>
                       {draw.drawingPdfUrl && (
                         <a
-                          href={draw.drawingPdfUrl}
+                          href={getFileUrl(draw.drawingPdfUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center space-x-1 text-[11px] font-bold text-blue-600 hover:underline"
@@ -235,7 +235,7 @@ export const AdminAllTeamsMonitor = () => {
                       <div className="font-bold text-slate-800">{audit.stockAuditStatus || 'Pending Upload'}</div>
                       {audit.stockAuditPdfUrl && (
                         <a
-                          href={audit.stockAuditPdfUrl}
+                          href={getFileUrl(audit.stockAuditPdfUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center space-x-1 text-[11px] font-bold text-emerald-700 hover:underline"
@@ -307,7 +307,7 @@ export const AdminAllTeamsMonitor = () => {
                           )}
                           {del.deliveryPdfUrl && (
                             <a
-                              href={del.deliveryPdfUrl}
+                              href={getFileUrl(del.deliveryPdfUrl)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center space-x-1 text-[11px] font-bold text-blue-600 hover:underline"

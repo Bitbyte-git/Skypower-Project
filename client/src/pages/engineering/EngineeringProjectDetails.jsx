@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import {
   ArrowLeft,
@@ -234,7 +234,7 @@ export const EngineeringProjectDetails = () => {
           <div className="flex flex-wrap gap-2">
             {quotationPdfUrl ? (
               <a
-                href={quotationPdfUrl}
+                href={getFileUrl(quotationPdfUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white"
@@ -283,7 +283,7 @@ export const EngineeringProjectDetails = () => {
           <div className="flex flex-wrap items-center gap-2">
             {drawDetails.drawingPdfUrl && (
               <a
-                href={drawDetails.drawingPdfUrl}
+                href={getFileUrl(drawDetails.drawingPdfUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300"

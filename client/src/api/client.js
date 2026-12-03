@@ -8,6 +8,18 @@ import axios from 'axios';
  */
 const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
 export const API_BASE_URL = rawBaseUrl.endsWith('/') ? rawBaseUrl.slice(0, -1) : rawBaseUrl;
+export const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, '');
+
+/**
+ * Resolve uploaded PDF / image URLs cleanly across local dev (Vite proxy)
+ * and deployed environments (Vercel frontend + separate backend host or Cloudinary).
+ */
+export const getFileUrl = (url) => {
+  if (!url) return '';
+  if (/^(https?:|blob:|data:)/i.test(url)) return url;
+  const clean = url.startsWith('/') ? url : `/${url}`;
+  return BACKEND_ORIGIN ? `${BACKEND_ORIGIN}${clean}` : clean;
+};
 
 /**
  * Resolve Request Timeout from Vite environment variables (defaults to 15s)

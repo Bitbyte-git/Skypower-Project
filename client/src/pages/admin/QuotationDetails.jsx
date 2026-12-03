@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { numberToWords } from '../../utils/numberToWords';
@@ -142,7 +142,7 @@ export const QuotationDetails = () => {
 
           {quotation.pdfFileUrl && (
             <a
-              href={quotation.pdfFileUrl}
+              href={getFileUrl(quotation.pdfFileUrl)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-bold shadow-xs transition-colors"

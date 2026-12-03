@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
 import { ActionKpiCard } from '../../components/ActionKpiCard';
@@ -275,7 +275,7 @@ export const DeliveryDashboard = () => {
                   <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto shrink-0">
                     {d.deliveryPdfUrl && (
                       <a
-                        href={d.deliveryPdfUrl}
+                        href={getFileUrl(d.deliveryPdfUrl)}
                         download={d.deliveryPdfName || 'Client_Address_Product.pdf'}
                         target="_blank"
                         rel="noopener noreferrer"

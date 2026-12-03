@@ -56,7 +56,7 @@ const clientSchema = new mongoose.Schema(
       type: String,
       trim: true,
       lowercase: true,
-      maxlength: [30, 'Email ID cannot exceed 30 characters']
+      maxlength: [100, 'Email ID cannot exceed 100 characters']
     },
     website: {
       type: String,

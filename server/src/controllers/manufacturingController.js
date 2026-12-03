@@ -6,6 +6,7 @@ import { DepartmentApproval } from '../models/DepartmentApproval.js';
 import { WorkflowHistory } from '../models/WorkflowHistory.js';
 import { USER_ROLES } from '../constants/roles.js';
 import { DEPARTMENT_APPROVAL_STATUSES } from '../constants/statuses.js';
+import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 
 const generateJobNumber = async () => {
   const year = new Date().getFullYear();
@@ -100,7 +101,12 @@ export const uploadStockAuditPdf = async (req, res, next) => {
       });
     }
 
-    const pdfUrl = `/uploads/${req.file.filename}`;
+    const cloudRes = await uploadImageToCloudinary(
+      req.file.path,
+      req.file.filename,
+      'skypower_erp/stock_audit_pdfs'
+    );
+    const pdfUrl = cloudRes.url;
     const pdfName = req.file.originalname;
 
     workflow.stockAuditDetails = {

@@ -318,7 +318,12 @@ export const accountantClearAndDispatch = async (req, res, next) => {
     let pdfUrl = '';
     let pdfName = '';
     if (req.file) {
-      pdfUrl = `/uploads/${req.file.filename}`;
+      const cloudRes = await uploadImageToCloudinary(
+        req.file.path,
+        req.file.filename,
+        'skypower_erp/delivery_pdfs'
+      );
+      pdfUrl = cloudRes.url;
       pdfName = req.file.originalname;
     } else {
       const pdfRes = await generateDeliveryDispatchPDF({

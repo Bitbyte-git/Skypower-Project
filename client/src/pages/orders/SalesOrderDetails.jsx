@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import {
   CreditCard,
@@ -990,7 +990,7 @@ export const SalesOrderDetails = () => {
                 <div className="pt-2">
                   {po.documentUrl ? (
                     <a
-                      href={po.documentUrl}
+                      href={getFileUrl(po.documentUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center text-xs font-bold text-blue-600 hover:text-blue-800"

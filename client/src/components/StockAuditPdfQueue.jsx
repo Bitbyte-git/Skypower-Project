@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import api from '../api/client';
+import api, { getFileUrl } from '../api/client';
 import { ENDPOINTS } from '../api/endpoints';
 import {
   FileText,
@@ -196,7 +196,7 @@ export const StockAuditPdfQueue = ({ mode = 'STOCK_ADMIN' }) => {
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {wf.drawingOADetails?.drawingPdfUrl && (
                     <a
-                      href={wf.drawingOADetails.drawingPdfUrl}
+                      href={getFileUrl(wf.drawingOADetails.drawingPdfUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200"
@@ -207,7 +207,7 @@ export const StockAuditPdfQueue = ({ mode = 'STOCK_ADMIN' }) => {
                   )}
                   {audit.stockAuditPdfUrl && (
                     <a
-                      href={audit.stockAuditPdfUrl}
+                      href={getFileUrl(audit.stockAuditPdfUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300"

@@ -33,7 +33,7 @@ export const uploadImageToCloudinary = async (filePath, filename, folder = 'skyp
 
   const result = await cloudinary.uploader.upload(filePath, {
     folder,
-    resource_type: 'image'
+    resource_type: 'auto'
   });
 
   return {

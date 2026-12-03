@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import api from '../../api/client';
+import api, { getFileUrl } from '../../api/client';
 import {
   FileCheck2,
   Search,
@@ -170,7 +170,7 @@ export const CustomerApprovalsList = () => {
                     <td className="py-3.5 px-4 text-center">
                       {d.customerApproval?.approvalDocumentUrl ? (
                         <a
-                          href={d.customerApproval.approvalDocumentUrl}
+                          href={getFileUrl(d.customerApproval.approvalDocumentUrl)}
                           target="_blank"
                           rel="noreferrer"
                           className="px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg inline-flex items-center text-[11px] font-bold"
