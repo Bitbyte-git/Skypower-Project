@@ -9,6 +9,7 @@ import { Enquiry } from '../models/Enquiry.js';
 import { PurchaseOrder } from '../models/PurchaseOrder.js';
 import { User } from '../models/User.js';
 import { syncAllEnquiriesToSalesOrders } from '../services/seedService.js';
+import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 import {
   generateNextEngineeringProjectNumber,
   generateNextDrawingNumber,
@@ -1036,7 +1037,13 @@ export const uploadDrawingFile = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No file uploaded.' });
     }
 
-    const fileUrl = `/uploads/${req.file.filename}`;
+    const uploaded = await uploadImageToCloudinary(
+      req.file.path,
+      req.file.filename,
+      'skypower_erp/engineering_drawings',
+      req.file.mimetype
+    );
+    const fileUrl = uploaded.url;
     const fileName = req.file.originalname;
     const fileSize = req.file.size;
     const fileType = req.file.mimetype || 'application/pdf';
@@ -1184,7 +1191,13 @@ export const createDrawingRevision = async (req, res) => {
     let fileType = drawing.fileType;
 
     if (req.file) {
-      fileUrl = `/uploads/${req.file.filename}`;
+      const uploaded = await uploadImageToCloudinary(
+        req.file.path,
+        req.file.filename,
+        'skypower_erp/engineering_drawings',
+        req.file.mimetype
+      );
+      fileUrl = uploaded.url;
       fileName = req.file.originalname;
       fileSize = req.file.size;
       fileType = req.file.mimetype || 'application/pdf';
@@ -1258,7 +1271,13 @@ export const recordCustomerApproval = async (req, res) => {
     const responseDate = new Date();
     let approvalDocUrl = approvalDocumentUrl || '';
     if (req.file) {
-      approvalDocUrl = `/uploads/${req.file.filename}`;
+      const uploaded = await uploadImageToCloudinary(
+        req.file.path,
+        req.file.filename,
+        'skypower_erp/engineering_approvals',
+        req.file.mimetype
+      );
+      approvalDocUrl = uploaded.url;
     }
 
     drawing.customerApproval = {
@@ -1472,7 +1491,13 @@ export const recordSubmissionResponse = async (req, res) => {
 
     let responseDocumentUrl = '';
     if (req.file) {
-      responseDocumentUrl = `/uploads/${req.file.filename}`;
+      const uploaded = await uploadImageToCloudinary(
+        req.file.path,
+        req.file.filename,
+        'skypower_erp/engineering_responses',
+        req.file.mimetype
+      );
+      responseDocumentUrl = uploaded.url;
     }
 
     submission.customerResponse = {

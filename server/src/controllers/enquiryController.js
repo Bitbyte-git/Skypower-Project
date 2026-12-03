@@ -7,6 +7,7 @@ import { APPROVAL_STATUSES, COMMERCIAL_STATUSES } from '../constants/statuses.js
 import { USER_ROLES } from '../constants/roles.js';
 import { logActivity } from '../services/auditService.js';
 import { initializeProjectWorkflow } from '../services/seedService.js';
+import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 
 export const createEnquiry = async (req, res, next) => {
   try {
@@ -319,10 +320,17 @@ export const uploadEnquiryDocument = async (req, res, next) => {
       });
     }
 
+    const uploaded = await uploadImageToCloudinary(
+      req.file.path,
+      req.file.filename,
+      'skypower_erp/enquiry_documents',
+      req.file.mimetype
+    );
+
     const docEntry = {
       fileName: req.file.filename,
       originalName: req.file.originalname,
-      filePath: `/uploads/${req.file.filename}`,
+      filePath: uploaded.url,
       mimeType: req.file.mimetype,
       fileSize: req.file.size,
       documentType: req.body.documentType || 'Supporting Document',

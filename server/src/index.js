@@ -8,6 +8,7 @@ import { connectDB } from './config/db.js';
 import { seedInitialData } from './services/seedService.js';
 import routes from './routes/index.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { StoredFile } from './models/StoredFile.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,6 +23,23 @@ app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 // Static uploads directory for documents & generated PDFs
 const uploadsPath = path.resolve(__dirname, '../uploads');
 app.use('/uploads', express.static(uploadsPath));
+
+// Fallback: serve persisted files from MongoDB when local ephemeral disk does not have them
+app.get('/uploads/:filename', async (req, res, next) => {
+  try {
+    const safeName = path.basename(req.params.filename || '');
+    const stored = await StoredFile.findOne({ filename: safeName });
+    if (!stored) {
+      return res.status(404).json({ success: false, message: 'Uploaded file not found.' });
+    }
+    res.setHeader('Content-Type', stored.contentType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'public, max-age=31536000');
+    return res.send(stored.data);
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

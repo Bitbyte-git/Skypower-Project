@@ -1,5 +1,8 @@
+import fs from 'fs';
+import path from 'path';
 import { v2 as cloudinary } from 'cloudinary';
 import { ENV } from '../config/env.js';
+import { StoredFile } from '../models/StoredFile.js';
 
 export const isCloudinaryConfigured = () => {
   return Boolean(
@@ -18,27 +21,63 @@ if (isCloudinaryConfigured()) {
   });
 }
 
+const inferContentType = (filename, explicitMimeType) => {
+  if (explicitMimeType) return explicitMimeType;
+  const ext = path.extname(filename || '').toLowerCase();
+  if (ext === '.pdf') return 'application/pdf';
+  if (ext === '.png') return 'image/png';
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.webp') return 'image/webp';
+  return 'application/octet-stream';
+};
+
+export const persistFileToMongo = async (filePath, filename, mimeType) => {
+  const buffer = await fs.promises.readFile(filePath);
+  const contentType = inferContentType(filename, mimeType);
+  await StoredFile.findOneAndUpdate(
+    { filename },
+    {
+      filename,
+      contentType,
+      data: buffer,
+      size: buffer.length
+    },
+    { upsert: true, new: true }
+  );
+  return {
+    url: `/uploads/${filename}`,
+    publicId: '',
+    storage: 'mongodb'
+  };
+};
+
 /**
- * Upload a local image file to Cloudinary and return { url, publicId, storage }.
- * Falls back to local /uploads/<filename> if Cloudinary credentials are not set.
+ * Upload a local file (image or PDF) to Cloudinary and return { url, publicId, storage }.
+ * Falls back to MongoDB StoredFile persistence (served via /uploads/<filename>)
+ * if Cloudinary credentials are not set or upload fails, so files survive Railway redeploys.
  */
-export const uploadImageToCloudinary = async (filePath, filename, folder = 'skypower_erp/payment_screenshots') => {
-  if (!isCloudinaryConfigured()) {
-    return {
-      url: `/uploads/${filename}`,
-      publicId: '',
-      storage: 'local'
-    };
+export const uploadImageToCloudinary = async (
+  filePath,
+  filename,
+  folder = 'skypower_erp/payment_screenshots',
+  mimeType
+) => {
+  if (isCloudinaryConfigured()) {
+    try {
+      const result = await cloudinary.uploader.upload(filePath, {
+        folder,
+        resource_type: 'auto'
+      });
+
+      return {
+        url: result.secure_url,
+        publicId: result.public_id,
+        storage: 'cloudinary'
+      };
+    } catch (err) {
+      console.warn(`Cloudinary upload failed for ${filename}, persisting to MongoDB:`, err.message);
+    }
   }
 
-  const result = await cloudinary.uploader.upload(filePath, {
-    folder,
-    resource_type: 'auto'
-  });
-
-  return {
-    url: result.secure_url,
-    publicId: result.public_id,
-    storage: 'cloudinary'
-  };
+  return persistFileToMongo(filePath, filename, mimeType);
 };
