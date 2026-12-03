@@ -20,7 +20,8 @@ import {
   Send,
   Check,
   Wrench,
-  Layers
+  Layers,
+  ExternalLink
 } from 'lucide-react';
 
 const STATUS_BADGE = {
@@ -412,6 +413,19 @@ export const ManufacturingDashboard = () => {
                       </div>
                     </div>
 
+                    {job.projectWorkflowId?.drawingOADetails?.drawingPdfUrl && (
+                      <a
+                        href={getFileUrl(job.projectWorkflowId.drawingOADetails.drawingPdfUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 shadow-xs cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Drawing PDF</span>
+                      </a>
+                    )}
+
                     {job.stockAuditPdfUrl && (
                       <button
                         type="button"
@@ -422,7 +436,7 @@ export const ManufacturingDashboard = () => {
                         className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
                       >
                         <Download className="w-4 h-4" />
-                        <span>Download PDF</span>
+                        <span>Stock PDF</span>
                       </button>
                     )}
 
@@ -435,17 +449,57 @@ export const ManufacturingDashboard = () => {
                 {/* Expanded Details */}
                 {isExpanded && (
                   <div className="border-t border-slate-200 p-5 bg-slate-50/50 space-y-6">
-                    {/* 1. Accepted Stock Audit PDF & Material Receipt */}
+                    {/* 1. Engineering Drawing PDF & Accepted Stock Audit PDF */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {/* Accepted PDF Card */}
-                      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-                        <div className="flex items-center justify-between">
+                      {/* Engineering Drawing PDF Card */}
+                      <div className="bg-white p-4 rounded-xl border border-indigo-200 space-y-3 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-black uppercase tracking-wider text-indigo-700 flex items-center space-x-1.5">
+                            <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
+                            <span>Engineering Drawing PDF</span>
+                          </h3>
+                          {job.projectWorkflowId?.drawingOADetails?.drawingPdfUrl && (
+                            <span className="text-[11px] font-bold text-indigo-600 shrink-0">Approved</span>
+                          )}
+                        </div>
+                        <div className="p-3 rounded-lg bg-indigo-50/40 border border-indigo-100 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-800 truncate">
+                              {job.projectWorkflowId?.drawingOADetails?.drawingPdfName || 'Engineering_Drawing.pdf'}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                              {job.projectWorkflowId?.drawingOADetails?.gaDrawingNumber
+                                ? `GA: ${job.projectWorkflowId.drawingOADetails.gaDrawingNumber}`
+                                : job.projectWorkflowId?.drawingOADetails?.drawingPdfUploadedAt
+                                  ? `Uploaded: ${new Date(job.projectWorkflowId.drawingOADetails.drawingPdfUploadedAt).toLocaleString()}`
+                                  : 'From Design & Engineering'}
+                            </p>
+                          </div>
+                          {job.projectWorkflowId?.drawingOADetails?.drawingPdfUrl ? (
+                            <a
+                              href={getFileUrl(job.projectWorkflowId.drawingOADetails.drawingPdfUrl)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shrink-0 cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>View Drawing</span>
+                            </a>
+                          ) : (
+                            <span className="text-xs text-amber-600 font-semibold shrink-0">No Drawing PDF</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Accepted Stock Audit PDF Card */}
+                      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
                           <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-                            <FileText className="w-4 h-4 text-blue-600" />
+                            <FileText className="w-4 h-4 text-blue-600 shrink-0" />
                             <span>Accountant-Accepted Stock Audit PDF</span>
                           </h3>
                           {job.pdfDownloadedAt && (
-                            <span className="text-[11px] font-bold text-emerald-600">Downloaded</span>
+                            <span className="text-[11px] font-bold text-emerald-600 shrink-0">Downloaded</span>
                           )}
                         </div>
                         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
@@ -453,7 +507,7 @@ export const ManufacturingDashboard = () => {
                             <p className="text-xs font-bold text-slate-800 truncate">
                               {job.stockAuditPdfName || 'Stock_Audit_Report.pdf'}
                             </p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
+                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
                               Dispatched: {job.stockAuditPdfDispatchedAt ? new Date(job.stockAuditPdfDispatchedAt).toLocaleString() : '—'}
                             </p>
                           </div>
@@ -467,13 +521,14 @@ export const ManufacturingDashboard = () => {
                               <span>Download & Start</span>
                             </button>
                           ) : (
-                            <span className="text-xs text-rose-600 font-semibold">No PDF</span>
+                            <span className="text-xs text-rose-600 font-semibold shrink-0">No PDF</span>
                           )}
                         </div>
                       </div>
+                    </div>
 
-                      {/* Material Receipt Confirmation Card */}
-                      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                    {/* 2. Material Receipt Confirmation Card */}
+                    <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
                         <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
                           <PackageCheck className="w-4 h-4 text-emerald-600" />
                           <span>Material Receipt Confirmation</span>
@@ -506,14 +561,14 @@ export const ManufacturingDashboard = () => {
                               }))
                             }
                             placeholder="Material remarks (e.g. Busbars received, MCB pending)..."
-                            className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                            className="flex-1 min-w-0 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 disabled:opacity-60"
                           />
                           {canEditJob && (
                             <button
                               type="button"
                               disabled={savingId === job._id}
                               onClick={() => handleSaveMaterials(job._id)}
-                              className="px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
+                              className="px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50 shrink-0"
                             >
                               {savingId === job._id ? 'Saving...' : 'Update'}
                             </button>
@@ -526,7 +581,6 @@ export const ManufacturingDashboard = () => {
                           </p>
                         )}
                       </div>
-                    </div>
 
                     {/* 2. Work Tracking Stages (Visible to Admin) */}
                     <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">

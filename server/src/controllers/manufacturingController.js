@@ -321,7 +321,7 @@ export const getManufacturingJobs = async (req, res, next) => {
         select: 'ern project products clientId clientSnapshot',
         populate: { path: 'clientId', select: 'companyName clientCode' }
       })
-      .populate('projectWorkflowId', 'projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus')
+      .populate('projectWorkflowId', 'projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus drawingOADetails')
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -363,7 +363,7 @@ export const getManufacturingJobById = async (req, res, next) => {
         select: 'ern project products clientId clientSnapshot',
         populate: { path: 'clientId', select: 'companyName clientCode' }
       })
-      .populate('projectWorkflowId', 'projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus')
+      .populate('projectWorkflowId', 'projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus drawingOADetails')
       .lean();
 
     if (!job) {
