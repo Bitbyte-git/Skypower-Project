@@ -24,6 +24,10 @@ export const Login = () => {
         navigate('/manager/dashboard');
       } else if (loggedUser.role === 'PO_TEAM') {
         navigate('/po/tracking');
+      } else if (loggedUser.role === 'EXECUTION') {
+        navigate('/execution/dashboard');
+      } else if (loggedUser.role === 'ASSEMBLY') {
+        navigate('/assembly/dashboard');
       } else if (loggedUser.role === 'ACCOUNTANT') {
         navigate('/departments/workflow?dept=3');
       } else if (loggedUser.role === 'STOCK_ADMIN') {
@@ -48,6 +52,7 @@ export const Login = () => {
     }
   };
 
+
   const setInstallationCredentials = async () => {
     const instEmail = 'installation@skypower.co.in';
     const instPass = 'Install@123';
@@ -64,6 +69,7 @@ export const Login = () => {
       setLoading(false);
     }
   };
+
 
   const setAdminCredentials = () => {
     setEmail('admin@skypower.co.in');
@@ -124,6 +130,42 @@ export const Login = () => {
     }
   };
 
+
+  const setExecutionCredentials = async () => {
+    const execEmail = 'execution@skypower.co.in';
+    const execPass = 'Execution@123';
+    setEmail(execEmail);
+    setPassword(execPass);
+    setError('');
+    setLoading(true);
+    try {
+      await login(execEmail, execPass);
+      navigate('/execution/dashboard');
+    } catch (err) {
+      setError(err.message || 'Execution Department login failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+
+  const setAssemblyCredentials = async () => {
+    const asmEmail = 'assembly@skypower.co.in';
+    const asmPass = 'Assembly@123';
+    setEmail(asmEmail);
+    setPassword(asmPass);
+    setError('');
+    setLoading(true);
+    try {
+      await login(asmEmail, asmPass);
+      navigate('/assembly/dashboard');
+    } catch (err) {
+      setError(err.message || 'Assembly Department login failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const setQualityTestingCredentials = async () => {
     const qcEmail = 'qc@skypower.co.in';
     const qcPass = 'Quality@123';
@@ -141,6 +183,7 @@ export const Login = () => {
     }
   };
 
+
   const setDeliveryCredentials = async () => {
     const delEmail = 'delivery@skypower.co.in';
     const delPass = 'Delivery@123';
@@ -157,6 +200,7 @@ export const Login = () => {
       setLoading(false);
     }
   };
+
 
   return (
     <div
@@ -315,6 +359,34 @@ export const Login = () => {
               >
                 <Package className="w-4 h-4 mb-0.5" style={{ color: '#059669' }} />
                 <span>PO Team</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={setExecutionCredentials}
+                className="flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:-translate-y-0.5"
+                style={{
+                  background: '#EEF2FF',
+                  color: '#4338CA',
+                  border: '1px solid #C7D2FE'
+                }}
+              >
+                <Zap className="w-4 h-4 mb-0.5" style={{ color: '#4F46E5' }} />
+                <span>Execution</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={setAssemblyCredentials}
+                className="flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer shadow-2xs hover:-translate-y-0.5"
+                style={{
+                  background: '#FFF7ED',
+                  color: '#C2410C',
+                  border: '1px solid #FED7AA'
+                }}
+              >
+                <ShieldCheck className="w-4 h-4 mb-0.5" style={{ color: '#EA580C' }} />
+                <span>Assembly</span>
               </button>
 
               <button

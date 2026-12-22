@@ -21,10 +21,16 @@ export const getSalesDashboard = async (req, res, next) => {
     const userId = req.user._id;
     const baseFilter = req.user.role === 'ADMIN' ? {} : { assignedSalesEngineer: userId };
 
-    // Sync commercialStatus = 'Won' for any enquiry with a Completed workflow or confirmed SalesOrder
+    // Reset any non-approved enquiry that was prematurely marked 'Won' back to 'In Progress'
+    await Enquiry.updateMany(
+      { approvalStatus: { $ne: APPROVAL_STATUSES.APPROVED }, commercialStatus: COMMERCIAL_STATUSES.WON },
+      { $set: { commercialStatus: COMMERCIAL_STATUSES.IN_PROGRESS } }
+    );
+
+    // Sync commercialStatus = 'Won' ONLY for Approved enquiries with a Completed workflow or confirmed/completed SalesOrder
     const [completedWfs, activeOrders] = await Promise.all([
       ProjectWorkflow.find({ overallStatus: PROJECT_WORKFLOW_STATUSES.COMPLETED }).select('enquiryId').lean(),
-      SalesOrder.find({ status: { $ne: 'Cancelled' } }).select('enquiryId').lean()
+      SalesOrder.find({ status: { $in: ['Order Confirmed', 'Completed'] } }).select('enquiryId').lean()
     ]);
     const wonEnquiryIds = [
       ...new Set([
@@ -34,7 +40,11 @@ export const getSalesDashboard = async (req, res, next) => {
     ];
     if (wonEnquiryIds.length > 0) {
       await Enquiry.updateMany(
-        { _id: { $in: wonEnquiryIds }, commercialStatus: { $ne: COMMERCIAL_STATUSES.WON } },
+        {
+          _id: { $in: wonEnquiryIds },
+          approvalStatus: APPROVAL_STATUSES.APPROVED,
+          commercialStatus: { $ne: COMMERCIAL_STATUSES.WON }
+        },
         { $set: { commercialStatus: COMMERCIAL_STATUSES.WON } }
       );
     }
@@ -86,7 +96,7 @@ export const getSalesDashboard = async (req, res, next) => {
         status: FOLLOWUP_STATUSES.PENDING
       }),
       Enquiry.find(baseFilter)
-        .populate('clientId', 'companyName clientLocation contactPerson mobile customerType')
+        .populate('clientId', 'name clientName companyName clientLocation contactPerson mobile customerType projectPriority')
         .populate('assignedSalesEngineer', 'name email')
         .sort({ updatedAt: -1, createdAt: -1 })
         .limit(100)
@@ -125,6 +135,39 @@ export const getSalesDashboard = async (req, res, next) => {
       e.returnNote = retMap[String(e._id)] || e.enquiryRemarks || '';
     });
 
+    const approvedDrawingsRaw = await ProjectWorkflow.find({
+      enquiryId: { $in: enqIds },
+      $or: [
+        { 'drawingOADetails.sentToSalesAt': { $ne: null } },
+        { 'qcDetails.submittedToSalesAt': { $ne: null } }
+      ]
+    })
+      .populate({
+        path: 'enquiryId',
+        select: 'ern jobId project products poDetails expectedProjectValue clientId',
+        populate: { path: 'clientId', select: 'companyName contactPerson customerType' }
+      })
+      .sort({ 'drawingOADetails.sentToSalesAt': -1 })
+      .lean();
+
+    const drawEnqIds = approvedDrawingsRaw.map((w) => w.enquiryId?._id).filter(Boolean);
+    const drawSalesOrders = drawEnqIds.length > 0
+      ? await SalesOrder.find({ enquiryId: { $in: drawEnqIds } })
+          .select('enquiryId orderNumber customerPO.poNumber products')
+          .lean()
+      : [];
+    const drawSoByEnq = new Map(drawSalesOrders.map((so) => [String(so.enquiryId), so]));
+
+    const approvedDrawingsForSales = approvedDrawingsRaw.map((w) => {
+      const so = w.enquiryId?._id ? drawSoByEnq.get(String(w.enquiryId._id)) : null;
+      return {
+        ...w,
+        orderNumber: so?.orderNumber || '',
+        customerPONumber: so?.customerPO?.poNumber || w.enquiryId?.poDetails?.poId || '',
+        salesOrderProducts: so?.products || []
+      };
+    });
+
     return res.status(200).json({
       success: true,
       metrics: {
@@ -141,7 +184,8 @@ export const getSalesDashboard = async (req, res, next) => {
         upcomingFollowups
       },
       enquiries,
-      recentEnquiries: enquiries.slice(0, 10)
+      recentEnquiries: enquiries.slice(0, 10),
+      approvedDrawingsForSales
     });
   } catch (err) {
     next(err);
@@ -186,7 +230,7 @@ export const getAdminDashboard = async (req, res, next) => {
       Enquiry.countDocuments({ commercialStatus: COMMERCIAL_STATUSES.LOST }),
       Quotation.countDocuments(),
       Enquiry.find(pendingFilter)
-        .populate('clientId', 'companyName clientLocation customerType')
+        .populate('clientId', 'name clientName companyName clientLocation customerType projectPriority')
         .populate('assignedSalesEngineer', 'name email')
         .sort({ updatedAt: -1 })
         .limit(10),
@@ -546,78 +590,279 @@ const getTimeAgo = (date) => {
 
 export const getNotifications = async (req, res, next) => {
   try {
-    const [recentEnquiries, recentWorkflows] = await Promise.all([
-      Enquiry.find()
-        .populate('clientId', 'name')
-        .sort({ createdAt: -1 })
-        .limit(6)
-        .lean(),
-      ProjectWorkflow.find()
-        .populate('enquiryId', 'ern expectedProjectValue clientName')
-        .sort({ updatedAt: -1 })
-        .limit(6)
-        .lean()
-    ]);
+    const role = req.user?.role || '';
+    const hideCommercialAndClient = [
+      'PO_TEAM',
+      'EXECUTION',
+      'STOCK_ADMIN',
+      'DESIGN_ENGINEER',
+      'ENGINEERING_MANAGER',
+      'ENGINEERING_REVIEWER',
+      'MANUFACTURING',
+      'ASSEMBLY',
+      'QUALITY_TESTING'
+    ].includes(role);
 
     const notifications = [];
-
     const deptNames = {
-      1: 'Sales & Marketing Gate',
+      1: 'Sales & Marketing',
       2: 'Purchase Order (PO) Team',
-      3: 'Advance Payment Clearance',
-      4: 'Drawing / OA Clearance',
-      5: 'CT & PT Verification',
-      6: 'Fabrication Engineering',
-      7: 'Metering Door Execution',
-      8: 'Testing & Quality Check',
-      9: 'Delivery & Logistics',
-      10: 'Installation & Commissioning'
+      3: 'Execution Department',
+      4: 'Drawing Engineer',
+      5: 'PO Material List & Execution',
+      6: 'Assembly Department',
+      7: 'Quality & Testing',
+      8: 'Sales QC Handover',
+      9: 'Installation',
+      10: 'Services & Warranty (AMC)'
     };
 
-    // Synthesize real notifications from recent enquiries
-    recentEnquiries.forEach((enq, idx) => {
-      const clientName = enq.clientId?.name || enq.clientName || 'Salem Works Client';
-      const ern = enq.ern || `SP-2026-${String(idx + 1).padStart(4, '0')}`;
-      notifications.push({
-        id: `enq_${enq._id}`,
-        title: `Enquiry ${ern} ${enq.approvalStatus || 'Submitted'}`,
-        description: `${clientName} • ₹ ${Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}`,
-        detail: `Client enquiry ${ern} is currently in status: "${enq.approvalStatus || 'Draft'}". Standard equipment rating: ${enq.products?.[0]?.productName || '11kV VCB Switchboard'}. Commercial expected project value: ₹ ${Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}.`,
-        time: getTimeAgo(enq.createdAt),
-        rawTime: enq.createdAt,
-        unread: idx < 2,
-        type: 'workflow',
-        ern,
-        clientName,
-        value: enq.expectedProjectValue,
-        status: enq.approvalStatus || 'Draft',
-        link: `/enquiries/${enq._id}`
-      });
-    });
+    // 1. Pre-Job-ID Enquiry notifications: ONLY for ADMIN, MANAGER, and SALES
+    if (['ADMIN', 'MANAGER', 'SALES'].includes(role)) {
+      const enqQuery = role === 'SALES' ? { assignedSalesEngineer: req.user._id } : {};
+      const recentEnquiries = await Enquiry.find(enqQuery)
+        .populate('clientId', 'companyName name')
+        .sort({ updatedAt: -1 })
+        .limit(6)
+        .lean();
 
-    // Synthesize real notifications from recent project workflows
-    recentWorkflows.forEach((wf, idx) => {
-      const ern = wf.enquiryId?.ern || `SP-2026-${String(idx + 5).padStart(4, '0')}`;
-      const seq = wf.currentDepartmentSequence || 1;
-      const deptName = deptNames[seq] || 'Department Review';
-      const isPendingPO = seq === 2 && (wf.overallStatus === 'Pending PO Approval' || wf.overallStatus === 'Under Department Review');
-
-      notifications.push({
-        id: `wf_${wf._id}`,
-        title: `Stage ${seq}: ${deptName}`,
-        description: `Project ${ern} is undergoing Stage ${seq} (${deptName}) review.`,
-        detail: `Tracking ID: ${wf.trackingId || ern}. Overall status: "${wf.overallStatus || 'Under Department Review'}". Current active sequence: Stage ${seq} (${deptName}). ${isPendingPO ? 'Admin has approved the enquiry gate. Purchase Order Team clearance is required to advance to Stage 3 (Advance Payment).' : ''}`,
-        time: getTimeAgo(wf.updatedAt),
-        rawTime: wf.updatedAt,
-        unread: idx === 0,
-        type: 'approval',
-        ern,
-        deptSeq: seq,
-        deptCode: wf.currentDepartmentCode,
-        status: wf.overallStatus || 'Under Review',
-        link: `/departments/workflow?dept=${seq}`
+      recentEnquiries.forEach((enq, idx) => {
+        const clientName = enq.clientId?.companyName || enq.clientId?.name || enq.clientName || 'Client';
+        const ern = enq.ern || `ERN-${String(idx + 1).padStart(4, '0')}`;
+        const jobTag = enq.jobId ? ` • Job ID: ${enq.jobId}` : '';
+        const valueText = ` • ₹ ${Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}`;
+        notifications.push({
+          id: `enq_${enq._id}`,
+          title: enq.jobId
+            ? `Approved • Job ID: ${enq.jobId} (${ern})`
+            : `Enquiry ${ern} ${enq.approvalStatus || 'Submitted'}`,
+          description: `${clientName}${jobTag}${valueText}`,
+          detail: `${enq.jobId ? `Job ID: ${enq.jobId} | ` : ''}Enquiry ${ern} status: "${enq.approvalStatus || 'Draft'}". Equipment: ${enq.products?.[0]?.productName || 'Switchgear'}. Expected value: ₹ ${Number(enq.expectedProjectValue || 0).toLocaleString('en-IN')}.`,
+          time: getTimeAgo(enq.updatedAt || enq.createdAt),
+          rawTime: enq.updatedAt || enq.createdAt,
+          unread: idx < 2,
+          type: 'workflow',
+          ern,
+          jobId: enq.jobId || '',
+          clientName,
+          value: enq.expectedProjectValue,
+          status: enq.approvalStatus || 'Draft',
+          link: `/enquiries/${enq._id}`
+        });
       });
-    });
+    }
+
+    // 2. Post-Job-ID Workflow notifications: filtered strictly by target module/role
+    let wfQuery = null;
+    if (['ADMIN', 'MANAGER'].includes(role)) {
+      wfQuery = {};
+    } else if (role === 'SALES') {
+      const salesEnqIds = await Enquiry.find({ assignedSalesEngineer: req.user._id }).distinct('_id');
+      wfQuery = {
+        enquiryId: { $in: salesEnqIds },
+        $or: [
+          { 'drawingOADetails.sentToSalesAt': { $ne: null } },
+          { overallStatus: 'Returned for Sales & Marketing Review' },
+          { jobId: { $ne: '' } }
+        ]
+      };
+    } else if (role === 'PO_TEAM') {
+      wfQuery = {
+        jobId: { $ne: '' },
+        $or: [
+          {
+            currentDepartmentSequence: 2,
+            'executionDetails.status': { $nin: ['Pending Execution', 'In Execution', 'Cleared'] }
+          },
+          { 'executionDetails.sentToPOAfterDrawingAt': { $ne: null } },
+          { overallStatus: 'Completed' }
+        ]
+      };
+    } else if (role === 'EXECUTION') {
+      wfQuery = {
+        $or: [
+          { 'executionDetails.status': { $in: ['Pending Execution', 'In Execution', 'Cleared', 'Returned'] } },
+          { currentDepartmentSequence: { $gte: 3 } }
+        ]
+      };
+    } else if (['DESIGN_ENGINEER', 'ENGINEERING_MANAGER', 'ENGINEERING_REVIEWER'].includes(role)) {
+      wfQuery = {
+        $or: [
+          { currentDepartmentSequence: 4 },
+          { 'executionDetails.status': 'Cleared', 'drawingOADetails.adminVerificationStatus': { $in: ['Pending Upload', 'Uploaded (Draft)', 'Revision Required', 'Pending Execution Verification', 'Verified & Approved'] } },
+          { overallStatus: 'Completed' }
+        ]
+      };
+    } else if (role === 'STOCK_ADMIN') {
+      wfQuery = { jobId: { $ne: '' }, $or: [{ currentDepartmentSequence: 5 }, { overallStatus: 'Completed' }] };
+    } else if (role === 'MANUFACTURING') {
+      wfQuery = { jobId: { $ne: '' }, $or: [{ currentDepartmentSequence: { $in: [6, 7] } }, { overallStatus: 'Completed' }] };
+    } else if (role === 'ASSEMBLY') {
+      wfQuery = { jobId: { $ne: '' }, $or: [{ 'assemblyDetails.sentAt': { $ne: null } }, { overallStatus: 'Completed' }] };
+    } else if (role === 'QUALITY_TESTING') {
+      wfQuery = { jobId: { $ne: '' }, $or: [{ currentDepartmentSequence: 8 }, { overallStatus: 'Completed' }] };
+    } else if (role === 'DELIVERY') {
+      wfQuery = { jobId: { $ne: '' }, $or: [{ currentDepartmentSequence: 9 }, { overallStatus: 'Completed' }] };
+    } else if (role === 'INSTALLATION') {
+      wfQuery = { jobId: { $ne: '' }, $or: [{ currentDepartmentSequence: 10 }, { overallStatus: 'Completed' }] };
+    } else if (role === 'ACCOUNTANT') {
+      wfQuery = { jobId: { $ne: '' }, $or: [{ currentDepartmentSequence: 3 }, { overallStatus: 'Completed' }] };
+    }
+
+    if (wfQuery !== null) {
+      const recentWorkflows = await ProjectWorkflow.find(wfQuery)
+        .populate('enquiryId', 'ern jobId project.projectName expectedProjectValue clientName')
+        .sort({ updatedAt: -1 })
+        .limit(8)
+        .lean();
+
+      recentWorkflows.forEach((wf, idx) => {
+        const ern = wf.enquiryId?.ern || '';
+        const jobId = wf.jobId || wf.enquiryId?.jobId || '';
+        const projName = wf.enquiryId?.project?.projectName || 'Switchgear Project';
+        const seq = wf.currentDepartmentSequence || 1;
+        const deptName = wf.currentDepartmentCode === 'EXECUTION' ? 'Execution Department' : (deptNames[seq] || 'Department Review');
+
+        let title = `${jobId || wf.projectTrackingId} • ${deptName}`;
+        let description = `${projName} (${wf.projectTrackingId}) is at Stage ${seq} (${deptName}).`;
+        let link = `/projects/tracking/${wf.projectTrackingId}`;
+
+        if (wf.overallStatus === 'Completed' && wf.completionPercentage === 100) {
+          title = `Project Fully Completed • ${jobId || wf.projectTrackingId}`;
+          description = `${projName}: ${wf.installationDetails?.remarks ? `Installation Completed — ${wf.installationDetails.remarks}` : 'Project 100% Completed across all departments.'}`;
+          link = `/projects/tracking/${wf.projectTrackingId}`;
+        } else if (role === 'PO_TEAM') {
+          if (wf.executionDetails?.sentToPOAfterDrawingAt) {
+            title = `Customer-Approved Drawing & Checklist • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: Execution Dept completed checklist (Drawing, Receipt, MFC) & forwarded to PO Team.`;
+          } else {
+            title = `PO Review Required • ${jobId || wf.projectTrackingId}`;
+            description = `${projName} is awaiting PO Team technical verification.`;
+          }
+          link = '/po/tracking';
+        } else if (role === 'EXECUTION') {
+          const drawStatus = wf.drawingOADetails?.adminVerificationStatus;
+          if (wf.installationDetails?.updatedAt) {
+            title = `Installation Update (${wf.installationDetails.status}) • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.installationDetails.remarks || `Updated by ${wf.installationDetails.updatedByName || 'Installation Dept'}`}`;
+            link = '/execution/production';
+          } else if (wf.qcDetails?.updatedAt) {
+            title = `QC Update (${wf.qcDetails.status}) • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.qcDetails.remarks || `Updated by ${wf.qcDetails.updatedByName || 'QC Dept'}`}`;
+            link = '/execution/production';
+          } else if (wf.assemblyDetails?.submittedToQCAt && seq >= 8) {
+            title = seq === 8
+              ? `Assembly Completed → Submitted to QC • ${jobId || wf.projectTrackingId}`
+              : `Stage ${seq}: ${deptName} • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.assemblyDetails.remarks || `Submitted to QC Dept by ${wf.assemblyDetails.submittedToQCByName || 'Assembly'}`}`;
+            link = '/execution/production';
+          } else if (wf.assemblyDetails?.updatedAt) {
+            title = `Assembly Update (${wf.assemblyDetails.status}) • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.assemblyDetails.remarks || `Updated by ${wf.assemblyDetails.updatedByName || 'Assembly Dept'}`}`;
+            link = '/execution/production';
+          } else if (drawStatus === 'Revision Required') {
+            title = `Drawing Rejected / Revision • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.drawingOADetails?.adminVerificationRemarks || 'Revision required.'}`;
+            link = '/execution/drawing-verification';
+          } else if (['Pending Execution Verification', 'Pending Admin Verification'].includes(drawStatus)) {
+            title = `Verify Drawing PDF • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: Design Engineer submitted Drawing PDF for verification.`;
+            link = '/execution/drawing-verification';
+          } else if (wf.executionDetails?.materialListSentToExecutionAt) {
+            title = `Material List PDF Received • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: PO Team sent Material List PDF (${wf.executionDetails.materialListPdfName || 'MaterialList.pdf'}).`;
+            link = '/execution/production';
+          } else if (wf.drawingOADetails?.customerAcceptedAt) {
+            title = `Customer Accepted Drawing • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.drawingOADetails?.customerAcceptanceNotes || 'Ready for production.'}`;
+            link = '/execution/production';
+          } else if (seq < 4 && wf.executionDetails?.status !== 'Cleared') {
+            title = `PO Intake Assigned • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: Forwarded by PO Team for Execution verification.`;
+            link = '/execution/po-intake';
+          } else {
+            link = '/execution/dashboard';
+          }
+        } else if (['DESIGN_ENGINEER', 'ENGINEERING_MANAGER', 'ENGINEERING_REVIEWER'].includes(role)) {
+          const drawStatus = wf.drawingOADetails?.adminVerificationStatus;
+          if (drawStatus === 'Revision Required') {
+            title = `Drawing Revision Required • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.drawingOADetails?.reassignedNote || wf.drawingOADetails?.adminVerificationRemarks || 'Please revise and re-upload Drawing PDF.'}`;
+          } else if (drawStatus === 'Verified & Approved') {
+            title = `Drawing Approved by Execution • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: Verified & approved by Execution Department.`;
+          } else {
+            title = `Drawing Assigned • ${jobId || wf.projectTrackingId}`;
+            description = `${projName} forwarded by Execution Dept for Drawing preparation.`;
+          }
+          link = '/engineering/projects';
+        } else if (role === 'SALES') {
+          if (wf.qcDetails?.submittedToSalesAt) {
+            title = `QC Completed & Submitted to Sales • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.qcDetails.remarks || `QC passed & submitted by ${wf.qcDetails.submittedToSalesByName || 'QC Dept'}`}`;
+            link = '/sales/execution-drawings';
+          } else if (wf.drawingOADetails?.sentToSalesAt) {
+            title = `Approved Drawing Received • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: Verified drawing forwarded by Execution Dept.`;
+            link = '/sales/execution-drawings';
+          }
+        } else if (role === 'STOCK_ADMIN') {
+          link = '/inventory';
+        } else if (role === 'MANUFACTURING') {
+          link = '/manufacturing/dashboard';
+        } else if (role === 'ASSEMBLY') {
+          if (wf.qcDetails?.updatedAt) {
+            title = `QC Update (${wf.qcDetails.status}) • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.qcDetails.remarks || `Updated by ${wf.qcDetails.updatedByName || 'QC Dept'}`}`;
+          } else {
+            title = `Assembly Job Assigned • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: Project details, Drawing PDF & Material List PDF received from Execution Dept.`;
+          }
+          link = '/assembly/dashboard';
+        } else if (['ADMIN', 'MANAGER'].includes(role) && wf.installationDetails?.updatedAt) {
+          title = `Installation Update (${wf.installationDetails.status}) • ${jobId || wf.projectTrackingId}`;
+          description = `${projName}: ${wf.installationDetails.remarks || `Updated by ${wf.installationDetails.updatedByName || 'Installation Dept'}`}`;
+          link = '/installation/dashboard';
+        } else if (['ADMIN', 'MANAGER'].includes(role) && wf.qcDetails?.updatedAt) {
+          title = `QC Update (${wf.qcDetails.status}) • ${jobId || wf.projectTrackingId}`;
+          description = `${projName}: ${wf.qcDetails.remarks || `Updated by ${wf.qcDetails.updatedByName || 'QC Dept'}`}`;
+          link = '/quality/dashboard';
+        } else if (['ADMIN', 'MANAGER'].includes(role) && wf.assemblyDetails?.updatedAt) {
+          title = `Assembly Update (${wf.assemblyDetails.status}) • ${jobId || wf.projectTrackingId}`;
+          description = `${projName}: ${wf.assemblyDetails.remarks || `Updated by ${wf.assemblyDetails.updatedByName || 'Assembly Dept'}`}`;
+          link = '/assembly/dashboard';
+        } else if (role === 'QUALITY_TESTING') {
+          title = `QC Inspection Required • ${jobId || wf.projectTrackingId}`;
+          description = `${projName}: ${wf.assemblyDetails?.submittedToQCAt ? 'Submitted by Assembly Dept for QC Testing.' : 'Awaiting QC inspection.'}`;
+          link = '/quality/dashboard';
+        } else if (role === 'DELIVERY') {
+          link = '/delivery/dashboard';
+        } else if (role === 'INSTALLATION') {
+          if (wf.salesInstallationHandover?.sentAt) {
+            title = `Sales Handover PDF Received • ${jobId || wf.projectTrackingId}`;
+            description = `${projName}: ${wf.salesInstallationHandover.remarks || `Sent by ${wf.salesInstallationHandover.sentByName || 'Sales Team'}`}`;
+          }
+          link = '/installation/dashboard';
+        }
+
+        notifications.push({
+          id: `wf_${wf._id}`,
+          title,
+          description,
+          detail: `${jobId ? `Job ID: ${jobId} | ` : ''}Tracking ID: ${wf.projectTrackingId}. Status: "${wf.overallStatus || 'Under Review'}". Stage ${seq}/10 (${deptName}).`,
+          time: getTimeAgo(wf.updatedAt),
+          rawTime: wf.updatedAt,
+          unread: idx === 0,
+          type: 'approval',
+          ern: hideCommercialAndClient ? '' : ern,
+          jobId,
+          deptSeq: seq,
+          deptCode: wf.currentDepartmentCode,
+          status: wf.overallStatus || 'Under Review',
+          link
+        });
+      });
+    }
 
     // Sort by most recent
     notifications.sort((a, b) => new Date(b.rawTime || 0) - new Date(a.rawTime || 0));

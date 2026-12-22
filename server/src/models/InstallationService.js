@@ -41,7 +41,8 @@ const installationServiceSchema = new mongoose.Schema(
     deliveryDispatchId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'DeliveryDispatch',
-      required: true
+      required: false,
+      default: null
     },
     projectWorkflowId: {
       type: mongoose.Schema.Types.ObjectId,

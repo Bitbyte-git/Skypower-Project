@@ -12,7 +12,12 @@ export const clientSchema = z.object({
     customerType: z
       .string()
       .trim()
-      .min(1, 'Contractor or End User selection is mandatory'),
+      .min(1, 'Customer Type selection is mandatory'),
+    projectPriority: z
+      .number()
+      .min(0, 'Project Priority must be between 0 and 100')
+      .max(100, 'Project Priority must be between 0 and 100')
+      .optional(),
     contactPerson: z
       .string()
       .trim()

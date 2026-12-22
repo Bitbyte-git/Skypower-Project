@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api, { getFileUrl } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
@@ -19,7 +19,8 @@ import {
   ChevronUp,
   ExternalLink,
   ShieldCheck,
-  Headphones
+  Headphones,
+  Send
 } from 'lucide-react';
 
 const STATUS_BADGE = {
@@ -43,21 +44,28 @@ const TICKET_BADGE = {
   Resolved: 'bg-emerald-50 text-emerald-700 border-emerald-200'
 };
 
-export const InstallationDashboard = () => {
+export const InstallationDashboard = ({ initialTab = 'installation' }) => {
   const { isAdmin, isManager, isInstallation } = useAuth();
   const canEdit = isInstallation || isAdmin || isManager;
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  const [mainTab, setMainTab] = useState('installation');
+  const [mainTab, setMainTab] = useState(
+    location.pathname.includes('/services') ? 'afterSales' : initialTab
+  );
+
+  useEffect(() => {
+    setMainTab(location.pathname.includes('/services') ? 'afterSales' : initialTab);
+  }, [location.pathname, initialTab]);
 
   // Installation & Commissioning (Project Closure) state
   const [jobs, setJobs] = useState([]);
   const [stats, setStats] = useState({ total: 0, planned: 0, inProgress: 0, testing: 0, handoverCompleted: 0 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ACTIVE');
   const [expandedId, setExpandedId] = useState(null);
-  const [activeTabs, setActiveTabs] = useState({});
-  const [spareInputs, setSpareInputs] = useState({});
+  const [noteForms, setNoteForms] = useState({});
   const [savingKey, setSavingKey] = useState(null);
   const [toast, setToast] = useState('');
 
@@ -73,7 +81,7 @@ export const InstallationDashboard = () => {
   });
   const [afterSalesLoading, setAfterSalesLoading] = useState(false);
   const [afterSalesSearch, setAfterSalesSearch] = useState('');
-  const [afterSalesFilter, setAfterSalesFilter] = useState('ALL');
+  const [afterSalesFilter, setAfterSalesFilter] = useState('ACTIVE');
   const [expandedAmcId, setExpandedAmcId] = useState(null);
   const [amcForms, setAmcForms] = useState({});
   const [ticketForms, setTicketForms] = useState({});
@@ -89,20 +97,17 @@ export const InstallationDashboard = () => {
     try {
       setLoading(true);
       const res = await api.get(ENDPOINTS.INSTALLATION.JOBS, {
-        params: { status: statusFilter, search }
+        params: { status: 'ALL', search }
       });
       const list = res?.jobs || [];
       setJobs(list);
       if (res?.stats) setStats(res.stats);
 
-      const spares = {};
-      list.forEach((j) => {
-        spares[j._id] = { itemName: '', requiredQty: 1, issuedQty: 0 };
-      });
-      setSpareInputs(spares);
-
       if (list.length > 0 && !expandedId) {
-        setExpandedId(list[0]._id);
+        const firstActive = list.find(
+          (j) => !['Handover Completed', 'Under AMC', 'Closed'].includes(j.status)
+        );
+        if (firstActive) setExpandedId(firstActive._id);
       }
     } catch (err) {
       console.error('Failed to load installation jobs:', err);
@@ -115,7 +120,7 @@ export const InstallationDashboard = () => {
     try {
       setAfterSalesLoading(true);
       const res = await api.get(ENDPOINTS.INSTALLATION.AFTER_SALES, {
-        params: { status: afterSalesFilter, search: afterSalesSearch }
+        params: { status: 'ALL', search: afterSalesSearch }
       });
       const list = res?.contracts || [];
       setContracts(list);
@@ -155,7 +160,8 @@ export const InstallationDashboard = () => {
       setSupportLogForms(lForms);
 
       if (list.length > 0 && !expandedAmcId) {
-        setExpandedAmcId(list[0]._id);
+        const firstActiveContract = list.find((c) => c.serviceStatus !== 'Expired / Closed');
+        if (firstActiveContract) setExpandedAmcId(firstActiveContract._id);
       }
     } catch (err) {
       console.error('Failed to load after-sales contracts:', err);
@@ -247,33 +253,6 @@ export const InstallationDashboard = () => {
     }
   };
 
-  const handleAddSparePart = async (e, job) => {
-    e.preventDefault();
-    const sp = spareInputs[job._id];
-    if (!sp?.itemName?.trim()) return;
-    const updatedParts = [...(job.spareParts || []), sp];
-    await handleUpdate(job._id, { spareParts: updatedParts }, 'Spare part logged.');
-  };
-
-  const handleUploadPhoto = async (jobId, file) => {
-    if (!file) return;
-    try {
-      setSavingKey(`photo-${jobId}`);
-      const formData = new FormData();
-      formData.append('photo', file);
-      formData.append('caption', file.name);
-      await api.post(ENDPOINTS.INSTALLATION.UPLOAD_PHOTO(jobId), formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      showToast('Site photo uploaded.');
-      fetchJobs();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to upload site photo.');
-    } finally {
-      setSavingKey(null);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -308,7 +287,10 @@ export const InstallationDashboard = () => {
       <div className="flex flex-wrap gap-3 bg-white p-2.5 rounded-2xl border border-slate-200 shadow-xs">
         <button
           type="button"
-          onClick={() => setMainTab('installation')}
+          onClick={() => {
+            setMainTab('installation');
+            navigate('/installation/dashboard');
+          }}
           className={`flex-1 min-w-[240px] flex items-center justify-center space-x-2.5 px-4 py-3 rounded-xl text-xs font-black transition cursor-pointer ${
             mainTab === 'installation'
               ? 'bg-violet-600 text-white shadow-xs'
@@ -323,7 +305,10 @@ export const InstallationDashboard = () => {
         </button>
         <button
           type="button"
-          onClick={() => setMainTab('afterSales')}
+          onClick={() => {
+            setMainTab('afterSales');
+            navigate('/installation/services');
+          }}
           className={`flex-1 min-w-[240px] flex items-center justify-center space-x-2.5 px-4 py-3 rounded-xl text-xs font-black transition cursor-pointer ${
             mainTab === 'afterSales'
               ? 'bg-emerald-600 text-white shadow-xs'
@@ -347,16 +332,44 @@ export const InstallationDashboard = () => {
 
       {mainTab === 'installation' && (
         <>
+          {/* Service Projects Alert Banner on Installation Dashboard */}
+          {(() => {
+            const activeContracts = contracts.filter((c) => c.serviceStatus !== 'Expired / Closed');
+            if (activeContracts.length === 0) return null;
+            return (
+            <div
+              onClick={() => {
+                setMainTab('afterSales');
+                navigate('/installation/services');
+              }}
+              className="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 border-2 border-emerald-400 shadow-xs flex flex-wrap items-center justify-between gap-3 cursor-pointer transition-colors"
+            >
+              <div className="flex items-center space-x-3 min-w-0">
+                <span className="px-2.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black uppercase shrink-0 animate-pulse">
+                  Services Ready ({activeContracts.length})
+                </span>
+                <p className="text-xs font-bold text-emerald-950 truncate">
+                  {activeContracts.length} active project{activeContracts.length > 1 ? 's' : ''} in Services (
+                  {activeContracts.map((c) => c.projectWorkflowId?.jobId || c.enquiryId?.jobId || c.projectTrackingId).join(', ')}) — Click to manage Service Start &amp; End Dates
+                </p>
+              </div>
+              <span className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black shrink-0">
+                <span>Open Services &rarr;</span>
+              </span>
+            </div>
+            );
+          })()}
+
           {/* KPI Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <ActionKpiCard
-              title="Total Jobs"
-              count={stats.total}
-              subtitle="All sites"
-              actionHint="Show all installation jobs"
+              title="Active Jobs"
+              count={(stats.planned || 0) + (stats.inProgress || 0) + (stats.testing || 0)}
+              subtitle="Pending & in progress"
+              actionHint="Show active installation jobs"
               tone="slate"
-              active={statusFilter === 'ALL'}
-              onClick={() => setStatusFilter('ALL')}
+              active={statusFilter === 'ACTIVE'}
+              onClick={() => setStatusFilter('ACTIVE')}
             />
             <ActionKpiCard
               title="Planned"
@@ -416,6 +429,7 @@ export const InstallationDashboard = () => {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3.5 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
             >
+              <option value="ACTIVE">Active Installations</option>
               <option value="ALL">All Statuses</option>
               <option value="Planned">Planned</option>
               <option value="In Progress">In Progress</option>
@@ -425,27 +439,37 @@ export const InstallationDashboard = () => {
           </div>
 
       {/* Service Job Cards */}
-      {loading && jobs.length === 0 ? (
+      {(() => {
+        const displayedJobs =
+          statusFilter === 'ACTIVE'
+            ? jobs.filter((j) => !['Handover Completed', 'Under AMC', 'Closed'].includes(j.status))
+            : statusFilter === 'ALL'
+            ? jobs
+            : statusFilter === 'Handover Completed'
+            ? jobs.filter((j) => ['Handover Completed', 'Under AMC', 'Closed'].includes(j.status))
+            : jobs.filter((j) => j.status === statusFilter);
+        return loading && jobs.length === 0 ? (
         <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center text-sm font-semibold text-slate-500">
           Loading Service Job Cards...
         </div>
-      ) : jobs.length === 0 ? (
+      ) : displayedJobs.length === 0 ? (
         <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center">
           <Wrench className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-          <p className="text-sm font-bold text-slate-700">No Delivered Projects Ready for Installation Yet</p>
+          <p className="text-sm font-bold text-slate-700">
+            {statusFilter === 'ACTIVE' ? 'No Active Installation Jobs Right Now' : 'No Delivered Projects Ready for Installation Yet'}
+          </p>
           <p className="text-xs text-slate-500 mt-1">
-            Service Job Cards appear here automatically once 08. Dispatch &amp; Delivery confirms delivery.
+            {statusFilter === 'ACTIVE'
+              ? 'Click Project Ended (Handover) above to view completed installations.'
+              : 'Service Job Cards appear here automatically once 08. Dispatch & Delivery confirms delivery or Sales Team submits a handover PDF.'}
           </p>
         </div>
       ) : (
         <div className="space-y-4">
-          {jobs.map((job) => {
+          {displayedJobs.map((job) => {
             const isExpanded = expandedId === job._id;
-            const tab = activeTabs[job._id] || 'stages';
             const projectTitle = job.enquiryId?.project?.projectName || job.enquiryId?.project?.title || 'Switchgear Project';
             const client = job.enquiryId?.clientId || {};
-            const sp = spareInputs[job._id] || { itemName: '', requiredQty: 1, issuedQty: 0 };
-            const completedStages = (job.stages || []).filter((s) => s.status === 'Completed').length;
             const isProjectEnded = ['Handover Completed', 'Under AMC', 'Closed'].includes(job.status);
 
             return (
@@ -457,6 +481,11 @@ export const InstallationDashboard = () => {
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
+                      {(job.projectWorkflowId?.jobId || job.enquiryId?.jobId) && (
+                        <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-black bg-indigo-600 text-white">
+                          {job.projectWorkflowId?.jobId || job.enquiryId?.jobId}
+                        </span>
+                      )}
                       <span className="px-2.5 py-1 rounded-lg text-xs font-black bg-slate-900 text-white">
                         {job.serviceJobNumber}
                       </span>
@@ -471,6 +500,11 @@ export const InstallationDashboard = () => {
                       <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${STATUS_BADGE[job.status] || 'bg-slate-100'}`}>
                         {job.status}
                       </span>
+                      {isProjectEnded && (
+                        <span className="px-2.5 py-1 rounded-lg text-xs font-black bg-emerald-600 text-white">
+                          Project Fully Completed (100%)
+                        </span>
+                      )}
                     </div>
                     <div className="text-sm font-bold text-slate-900">
                       {projectTitle} {client.companyName ? `• Client: ${client.companyName}` : ''}
@@ -479,7 +513,14 @@ export const InstallationDashboard = () => {
                       <span>Site: <strong>{job.siteLocation || client.siteAddress || '—'}</strong></span>
                       <span>Type: <strong>{job.serviceType}</strong></span>
                       <span>Team: <strong>{job.assignedTeam}</strong></span>
-                      <span>Stages: <strong>{completedStages}/5 Completed</strong></span>
+                      <span>
+                        Update:{' '}
+                        <strong>
+                          {job.projectWorkflowId?.installationDetails?.status && job.projectWorkflowId.installationDetails.status !== 'Not Started'
+                            ? job.projectWorkflowId.installationDetails.status
+                            : job.status}
+                        </strong>
+                      </span>
                     </div>
                   </div>
 
@@ -553,6 +594,11 @@ export const InstallationDashboard = () => {
                               Delivery PDF
                             </a>
                           )}
+                          {job.projectWorkflowId?.salesInstallationHandover?.pdfUrl && (
+                            <a href={getFileUrl(job.projectWorkflowId.salesInstallationHandover.pdfUrl)} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-violet-50 text-violet-700 border border-violet-200 font-bold text-[11px] hover:bg-violet-100">
+                              Sales Handover PDF
+                            </a>
+                          )}
                           {job.projectWorkflowId?.drawingOADetails?.drawingPdfUrl && (
                             <a href={getFileUrl(job.projectWorkflowId.drawingOADetails.drawingPdfUrl)} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px] hover:bg-indigo-100">
                               Drawing PDF
@@ -567,7 +613,8 @@ export const InstallationDashboard = () => {
                       </div>
                     </div>
 
-                    {/* Job Card Metadata Controls */}
+                    {/* Job Card Metadata Controls (only when active / not yet completed) */}
+                    {!isProjectEnded && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs bg-white p-3.5 rounded-xl border border-slate-200">
                       <div>
                         <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Service Type</label>
@@ -623,248 +670,120 @@ export const InstallationDashboard = () => {
                         />
                       </div>
                     </div>
+                    )}
 
-                    {/* Project Handover & Closure Banner / Action */}
-                    {isProjectEnded ? (
+                    {/* Project Handover & Closure Banner */}
+                    {isProjectEnded && (
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-xs">
                         <div className="flex items-center space-x-2 text-emerald-800 font-bold">
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                           <span>
                             Project Ended (100% Completed) &bull; Customer Handover completed
                             {job.handoverCompletedAt ? ` on ${new Date(job.handoverCompletedAt).toLocaleDateString()}` : ''}.
-                            After-Sales Warranty (1+ Yr) is active in Tab 2.
+                            Manage Service Dates in <strong>Services</strong>.
                           </span>
                         </div>
                         <button
                           type="button"
-                          onClick={() => setMainTab('afterSales')}
-                          className="px-3 py-1.5 rounded-lg font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shrink-0"
+                          onClick={() => {
+                            const match = contracts.find(
+                              (c) => String(c.installationJobId?._id || c.installationJobId) === String(job._id)
+                            );
+                            if (match) setExpandedAmcId(match._id);
+                            setMainTab('afterSales');
+                            navigate('/installation/services');
+                            fetchAfterSales();
+                          }}
+                          className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg font-black bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shrink-0"
                         >
-                          View in After-Sales Support &rarr;
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>Manage Service (Start &amp; End Date) &rarr;</span>
                         </button>
-                      </div>
-                    ) : canEdit ? (
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-violet-50 border border-violet-200 rounded-xl p-3.5 text-xs">
-                        <div className="text-violet-900 font-semibold">
-                          Ready to close the project? Completing <strong>05. Customer Handover</strong> marks the project as <strong>100% Ended</strong> and creates a separate 1-Year Warranty / AMC record.
-                        </div>
-                        <button
-                          type="button"
-                          disabled={savingKey === job._id}
-                          onClick={() =>
-                            handleUpdate(
-                              job._id,
-                              { status: 'Handover Completed', stageCode: 'HANDOVER', stageStatus: 'Completed' },
-                              'Customer Handover completed! Project ended & After-Sales contract created.'
-                            )
-                          }
-                          className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl font-black bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shrink-0 disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>Complete Customer Handover &amp; End Project</span>
-                        </button>
-                      </div>
-                    ) : null}
-
-                    {/* Inner Tabs */}
-                    <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
-                      {[
-                        { key: 'stages', label: '5-Stage Execution Checklist' },
-                        { key: 'spares', label: `Spare Parts (${job.spareParts?.length || 0})` },
-                        { key: 'photos', label: `Site Photos (${job.sitePhotos?.length || 0})` }
-                      ].map((t) => (
-                        <button
-                          key={t.key}
-                          type="button"
-                          onClick={() => setActiveTabs((prev) => ({ ...prev, [job._id]: t.key }))}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                            tab === t.key ? 'bg-violet-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {t.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* TAB 1: 6-Stage Execution */}
-                    {tab === 'stages' && (
-                      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-                        <table className="w-full text-left border-collapse text-xs">
-                          <thead>
-                            <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
-                              <th className="py-2.5 px-3">Stage</th>
-                              <th className="py-2.5 px-3">Status</th>
-                              <th className="py-2.5 px-3">Remarks</th>
-                              <th className="py-2.5 px-3 text-right">Quick Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {(job.stages || []).map((st) => (
-                              <tr key={st.stageCode} className="hover:bg-slate-50/60">
-                                <td className="py-2.5 px-3 font-bold text-slate-800">
-                                  <span className="text-violet-600 mr-1.5">{st.stageNumber}.</span>
-                                  {st.stageName}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  <select
-                                    disabled={!canEdit}
-                                    value={st.status}
-                                    onChange={(e) =>
-                                      handleUpdate(job._id, { stageCode: st.stageCode, stageStatus: e.target.value })
-                                    }
-                                    className="px-2.5 py-1 font-bold bg-white border border-slate-200 rounded-lg"
-                                  >
-                                    <option value="Pending">Pending</option>
-                                    <option value="In Progress">In Progress</option>
-                                    <option value="Completed">Completed</option>
-                                  </select>
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  <input
-                                    type="text"
-                                    disabled={!canEdit}
-                                    defaultValue={st.remarks || ''}
-                                    onBlur={(e) => {
-                                      if (e.target.value !== (st.remarks || '')) {
-                                        handleUpdate(job._id, { stageCode: st.stageCode, stageRemarks: e.target.value });
-                                      }
-                                    }}
-                                    placeholder="Site / stage remarks..."
-                                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg"
-                                  />
-                                </td>
-                                <td className="py-2.5 px-3 text-right">
-                                  {canEdit && st.status !== 'Completed' ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleUpdate(job._id, { stageCode: st.stageCode, stageStatus: 'Completed' })
-                                      }
-                                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer"
-                                    >
-                                      <Check className="w-3 h-3" />
-                                      <span>{st.badgeLabel || 'Complete'}</span>
-                                    </button>
-                                  ) : (
-                                    <span className="text-[11px] font-bold text-emerald-600">✓ {st.badgeLabel || 'Done'}</span>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
                       </div>
                     )}
 
-                    {/* TAB 2: Spare Parts & Service Inventory */}
-                    {tab === 'spares' && (
-                      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
-                        {canEdit && (
-                          <form onSubmit={(e) => handleAddSparePart(e, job)} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    {/* Single Update / Note Action to Execution Dept & Admin (only while active) */}
+                    {!isProjectEnded && (
+                    <div className="bg-white p-4 rounded-xl border border-violet-200 space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-black text-slate-900">Send Installation Update to Execution Dept &amp; Admin</div>
+                          <div className="text-[11px] text-slate-500">
+                            Select status (Started / Working / Complete) and send notes directly to Execution Department &amp; Admin.
+                          </div>
+                        </div>
+                        {job.projectWorkflowId?.installationDetails?.updatedAt && (
+                          <span className="px-2.5 py-1 rounded-full bg-violet-50 border border-violet-200 text-violet-800 font-bold text-[11px]">
+                            Last Sent: {job.projectWorkflowId.installationDetails.status}
+                            {job.projectWorkflowId.installationDetails.remarks ? ` — "${job.projectWorkflowId.installationDetails.remarks}"` : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      {canEdit && (() => {
+                        const defaultInstStatus =
+                          job.projectWorkflowId?.installationDetails?.status && job.projectWorkflowId.installationDetails.status !== 'Not Started'
+                            ? job.projectWorkflowId.installationDetails.status
+                            : isProjectEnded
+                            ? 'Completed'
+                            : job.status === 'In Progress' || job.status === 'Testing'
+                            ? 'Working'
+                            : 'Working';
+                        const form = noteForms[job._id] || {
+                          status: defaultInstStatus,
+                          remarks: job.projectWorkflowId?.installationDetails?.remarks || job.remarks || ''
+                        };
+                        return (
+                          <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                            <select
+                              value={form.status}
+                              onChange={(e) =>
+                                setNoteForms((prev) => ({
+                                  ...prev,
+                                  [job._id]: { ...form, status: e.target.value }
+                                }))
+                              }
+                              className="px-3 py-2 font-bold bg-slate-50 border border-slate-200 rounded-xl text-slate-800 sm:w-44"
+                            >
+                              <option value="Started">Started</option>
+                              <option value="Working">Working</option>
+                              <option value="Completed">Complete</option>
+                            </select>
                             <input
                               type="text"
-                              required
-                              value={sp.itemName}
+                              value={form.remarks}
                               onChange={(e) =>
-                                setSpareInputs((prev) => ({ ...prev, [job._id]: { ...sp, itemName: e.target.value } }))
+                                setNoteForms((prev) => ({
+                                  ...prev,
+                                  [job._id]: { ...form, remarks: e.target.value }
+                                }))
                               }
-                              placeholder="Spare Part (e.g. MCB 100A, Contactor, Control Wire)..."
-                              className="sm:col-span-6 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
-                            />
-                            <input
-                              type="number"
-                              min="1"
-                              value={sp.requiredQty}
-                              onChange={(e) =>
-                                setSpareInputs((prev) => ({ ...prev, [job._id]: { ...sp, requiredQty: e.target.value } }))
-                              }
-                              placeholder="Required Qty"
-                              className="sm:col-span-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
-                            />
-                            <input
-                              type="number"
-                              min="0"
-                              value={sp.issuedQty}
-                              onChange={(e) =>
-                                setSpareInputs((prev) => ({ ...prev, [job._id]: { ...sp, issuedQty: e.target.value } }))
-                              }
-                              placeholder="Issued Qty"
-                              className="sm:col-span-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                              placeholder="Enter notes for Execution Dept & Admin (e.g. Working, Complete)..."
+                              className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
                             />
                             <button
-                              type="submit"
-                              className="sm:col-span-2 inline-flex items-center justify-center space-x-1 px-3 py-2 rounded-lg font-bold bg-violet-600 hover:bg-violet-700 text-white cursor-pointer"
+                              type="button"
+                              disabled={savingKey === job._id}
+                              onClick={() =>
+                                handleUpdate(
+                                  job._id,
+                                  {
+                                    installationStatus: form.status,
+                                    remarks: form.remarks,
+                                    sendNoteToExecutionAdmin: true
+                                  },
+                                  `Note (${form.status}) sent to Execution Dept & Admin!`
+                                )
+                              }
+                              className="inline-flex items-center justify-center space-x-1.5 px-4 py-2 rounded-xl font-black bg-violet-600 hover:bg-violet-700 text-white cursor-pointer shrink-0 disabled:opacity-50"
                             >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Add Part</span>
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{savingKey === job._id ? 'Sending...' : 'Send Note to Execution & Admin'}</span>
                             </button>
-                          </form>
-                        )}
-                        {(job.spareParts || []).length === 0 ? (
-                          <p className="text-slate-400 font-semibold py-2">No spare parts logged yet.</p>
-                        ) : (
-                          <table className="w-full text-left border-collapse">
-                            <thead>
-                              <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
-                                <th className="py-2">Item</th>
-                                <th className="py-2">Required</th>
-                                <th className="py-2">Issued</th>
-                                <th className="py-2">Balance</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {job.spareParts.map((part, idx) => (
-                                <tr key={idx}>
-                                  <td className="py-2 font-bold text-slate-800">{part.itemName}</td>
-                                  <td className="py-2">{part.requiredQty}</td>
-                                  <td className="py-2 text-emerald-700 font-bold">{part.issuedQty}</td>
-                                  <td className="py-2 text-amber-700 font-bold">{part.balanceQty}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        )}
-                      </div>
-                    )}
-
-                    {/* TAB 3: Site Photos */}
-                    {tab === 'photos' && (
-                      <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
-                        {canEdit && (
-                          <label className="inline-flex items-center space-x-2 px-3.5 py-2 rounded-lg font-bold bg-violet-600 hover:bg-violet-700 text-white cursor-pointer">
-                            <Camera className="w-4 h-4" />
-                            <span>{savingKey === `photo-${job._id}` ? 'Uploading...' : 'Upload Site Photo'}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) handleUploadPhoto(job._id, f);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        )}
-                        {(job.sitePhotos || []).length === 0 ? (
-                          <p className="text-slate-400 font-semibold">No site photos uploaded yet.</p>
-                        ) : (
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            {job.sitePhotos.map((ph, idx) => (
-                              <a
-                                key={idx}
-                                href={getFileUrl(ph.url)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="block rounded-xl border border-slate-200 overflow-hidden hover:opacity-90"
-                              >
-                                <img src={ph.url} alt={ph.caption || 'Site'} className="w-full h-28 object-cover" />
-                                <div className="p-2 text-[11px] font-semibold text-slate-700 truncate">{ph.caption}</div>
-                              </a>
-                            ))}
                           </div>
-                        )}
-                      </div>
+                        );
+                      })()}
+                    </div>
                     )}
 
                   </div>
@@ -873,7 +792,8 @@ export const InstallationDashboard = () => {
             );
           })}
         </div>
-      )}
+      );
+      })()}
         </>
       )}
 
@@ -884,26 +804,50 @@ export const InstallationDashboard = () => {
         <div className="space-y-6">
           {/* After-Sales KPIs */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-              <p className="text-[11px] font-bold uppercase text-slate-400">Total Contracts</p>
-              <p className="text-2xl font-black text-slate-900 mt-1">{afterSalesStats.total}</p>
-            </div>
-            <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-xs">
+            <button
+              type="button"
+              onClick={() => setAfterSalesFilter('ACTIVE')}
+              className={`text-left bg-white p-4 rounded-2xl border shadow-xs cursor-pointer transition ${
+                afterSalesFilter === 'ACTIVE' ? 'border-slate-900 ring-2 ring-slate-200' : 'border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              <p className="text-[11px] font-bold uppercase text-slate-400">Active Contracts</p>
+              <p className="text-2xl font-black text-slate-900 mt-1">{(afterSalesStats.activeWarranty || 0) + (afterSalesStats.underAmc || 0)}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAfterSalesFilter('Active Warranty')}
+              className={`text-left bg-white p-4 rounded-2xl border shadow-xs cursor-pointer transition ${
+                afterSalesFilter === 'Active Warranty' ? 'border-emerald-600 ring-2 ring-emerald-200' : 'border-emerald-200 hover:border-emerald-300'
+              }`}
+            >
               <p className="text-[11px] font-bold uppercase text-emerald-600">Active Warranty (1+ Yr)</p>
               <p className="text-2xl font-black text-emerald-700 mt-1">{afterSalesStats.activeWarranty}</p>
-            </div>
-            <div className="bg-white p-4 rounded-2xl border border-purple-200 shadow-xs">
+            </button>
+            <button
+              type="button"
+              onClick={() => setAfterSalesFilter('Under AMC')}
+              className={`text-left bg-white p-4 rounded-2xl border shadow-xs cursor-pointer transition ${
+                afterSalesFilter === 'Under AMC' ? 'border-purple-600 ring-2 ring-purple-200' : 'border-purple-200 hover:border-purple-300'
+              }`}
+            >
               <p className="text-[11px] font-bold uppercase text-purple-600">Under AMC</p>
               <p className="text-2xl font-black text-purple-700 mt-1">{afterSalesStats.underAmc}</p>
-            </div>
+            </button>
             <div className="bg-white p-4 rounded-2xl border border-blue-200 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-blue-600">Support Done</p>
               <p className="text-2xl font-black text-blue-700 mt-1">{afterSalesStats.totalSupportActivities || 0}x</p>
             </div>
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-              <p className="text-[11px] font-bold uppercase text-slate-500">Expired / Closed</p>
+            <button
+              type="button"
+              onClick={() => setAfterSalesFilter('Expired / Closed')}
+              className={`text-left bg-white p-4 rounded-2xl border shadow-xs cursor-pointer transition ${
+                afterSalesFilter === 'Expired / Closed' ? 'border-slate-700 ring-2 ring-slate-200' : 'border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              <p className="text-[11px] font-bold uppercase text-slate-500">Warranty Completed / Closed</p>
               <p className="text-2xl font-black text-slate-700 mt-1">{afterSalesStats.expired}</p>
-            </div>
+            </button>
           </div>
 
           {/* Filters */}
@@ -923,29 +867,41 @@ export const InstallationDashboard = () => {
               onChange={(e) => setAfterSalesFilter(e.target.value)}
               className="px-3.5 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
             >
+              <option value="ACTIVE">Active Services (Warranty &amp; AMC)</option>
               <option value="ALL">All Contract Statuses</option>
               <option value="Active Warranty">Active Warranty</option>
               <option value="Under AMC">Under AMC</option>
-              <option value="Expired / Closed">Expired / Closed</option>
+              <option value="Expired / Closed">Warranty Completed / Closed</option>
             </select>
           </div>
 
           {/* Contracts List */}
-          {afterSalesLoading && contracts.length === 0 ? (
+          {(() => {
+            const displayedContracts =
+              afterSalesFilter === 'ACTIVE'
+                ? contracts.filter((c) => c.serviceStatus !== 'Expired / Closed')
+                : afterSalesFilter === 'ALL'
+                ? contracts
+                : contracts.filter((c) => c.serviceStatus === afterSalesFilter);
+            return afterSalesLoading && contracts.length === 0 ? (
             <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center text-sm font-semibold text-slate-500">
               Loading After-Sales Contracts...
             </div>
-          ) : contracts.length === 0 ? (
+          ) : displayedContracts.length === 0 ? (
             <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center">
               <ShieldCheck className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-              <p className="text-sm font-bold text-slate-700">No Completed Projects in After-Sales Support Yet</p>
+              <p className="text-sm font-bold text-slate-700">
+                {afterSalesFilter === 'ACTIVE' ? 'No Active Warranty or AMC Services Right Now' : 'No Completed Projects in After-Sales Support Yet'}
+              </p>
               <p className="text-xs text-slate-500 mt-1">
-                Once a project completes <strong>05. Customer Handover</strong> in Tab 1, its 1-Year Warranty &amp; AMC contract appears here automatically.
+                {afterSalesFilter === 'ACTIVE'
+                  ? 'Click "Warranty Completed / Closed" above to view closed warranty contracts.'
+                  : 'Once a project is marked Complete in Tab 1, its Service & Warranty management card appears here automatically.'}
               </p>
             </div>
           ) : (
             <div className="space-y-4">
-              {contracts.map((contract) => {
+              {displayedContracts.map((contract) => {
                 const isExpanded = expandedAmcId === contract._id;
                 const projectTitle = contract.enquiryId?.project?.projectName || contract.enquiryId?.project?.title || 'Switchgear Project';
                 const client = contract.enquiryId?.clientId || {};
@@ -969,6 +925,11 @@ export const InstallationDashboard = () => {
                     >
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
+                          {(contract.projectWorkflowId?.jobId || contract.enquiryId?.jobId) && (
+                            <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-black bg-indigo-600 text-white">
+                              {contract.projectWorkflowId?.jobId || contract.enquiryId?.jobId}
+                            </span>
+                          )}
                           <span className="px-2.5 py-1 rounded-lg text-xs font-black bg-emerald-700 text-white">
                             {contract.serviceContractNumber}
                           </span>
@@ -1070,7 +1031,7 @@ export const InstallationDashboard = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Warranty Start</label>
+                              <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Service Starting Date</label>
                               <input
                                 type="date"
                                 disabled={!canEdit}
@@ -1082,7 +1043,7 @@ export const InstallationDashboard = () => {
                               />
                             </div>
                             <div>
-                              <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Warranty / AMC End</label>
+                              <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Service Ending Date</label>
                               <input
                                 type="date"
                                 disabled={!canEdit}
@@ -1167,7 +1128,7 @@ export const InstallationDashboard = () => {
                                 }
                                 className="px-4 py-2 rounded-lg font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
                               >
-                                Save Warranty &amp; AMC Schedule
+                                Save Service Dates &amp; Schedule
                               </button>
 
                               {contract.serviceStatus !== 'Expired / Closed' ? (
@@ -1313,7 +1274,8 @@ export const InstallationDashboard = () => {
                 );
               })}
             </div>
-          )}
+          );
+          })()}
         </div>
       )}
     </div>

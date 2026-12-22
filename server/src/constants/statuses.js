@@ -24,6 +24,7 @@ export const ENQUIRY_TYPES = {
 export const QUOTATION_STATUSES = {
   DRAFT: 'Draft',
   ISSUED: 'Issued',
+  SENT_TO_CLIENT: 'Sent to Client',
   ACCEPTED: 'Accepted',
   REVISED: 'Revised',
   SUPERSEDED: 'Superseded',

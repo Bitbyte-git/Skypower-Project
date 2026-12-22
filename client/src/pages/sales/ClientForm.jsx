@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import api from '../../api/client';
+import { CUSTOMER_TYPES, getPriorityForCustomerType } from '../../constants/customerPriority';
 import { Building2, Save, ArrowLeft, AlertCircle, CheckCircle2, ShieldCheck, Printer, Sparkles, Hash } from 'lucide-react';
 
 export const ClientForm = () => {
@@ -13,7 +14,8 @@ export const ClientForm = () => {
     name: '',
     clientName: '',
     companyName: '',
-    customerType: 'Contractor', // Contractor or End User
+    customerType: 'Firm',
+    projectPriority: 100,
     contactPerson: '', // Name (max 50 chars)
     mobile: '', // 10-digit Contact No
     email: '', // Email ID (lowercase, max 30 chars)
@@ -33,7 +35,8 @@ export const ClientForm = () => {
       name: 'Sivili Engineering',
       clientName: 'Sivili Engineering',
       companyName: 'Sivili Engineering Construction',
-      customerType: 'Contractor',
+      customerType: 'Firm',
+      projectPriority: 100,
       contactPerson: 'S. Sivakumar (Chief Electrical Engineer)',
       mobile: '9840198401',
       email: 'sivili.engg@gmail.com',
@@ -56,7 +59,8 @@ export const ClientForm = () => {
               name: res.client.name || res.client.clientName || '',
               clientName: res.client.clientName || res.client.name || '',
               companyName: res.client.companyName || '',
-              customerType: res.client.customerType || 'Contractor',
+              customerType: res.client.customerType || 'Firm',
+              projectPriority: getPriorityForCustomerType(res.client.customerType || 'Firm', res.client.projectPriority),
               contactPerson: res.client.contactPerson || '',
               mobile: res.client.mobile || '',
               email: res.client.email || '',
@@ -268,29 +272,54 @@ export const ClientForm = () => {
               <input
                 type="text"
                 value={formData.companyName}
-                onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                placeholder="e.g. Sivili Engineering Construction"
-                className={`w-full px-3 py-2 text-xs border rounded-xl outline-none font-bold text-slate-900 ${
+                onChange={(e) => setFormData({ ...formData, companyName: e.target.value.toUpperCase() })}
+                placeholder="e.g. SIVILI ENGINEERING CONSTRUCTION"
+                className={`w-full px-3 py-2 text-xs uppercase border rounded-xl outline-none font-bold text-slate-900 ${
                   errors.companyName ? 'border-rose-500 bg-rose-50/20' : 'border-slate-300 focus:border-[#1E5BB8]'
                 }`}
               />
               {errors.companyName && <p className="text-[10px] text-rose-600 mt-1 font-bold">{errors.companyName}</p>}
             </div>
 
-            {/* 2. Contractor or End User */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-800 uppercase tracking-wide mb-1">
-                2. Contractor or End User <span className="text-rose-600 font-black">*</span>
-              </label>
-              <select
-                value={formData.customerType}
-                onChange={(e) => setFormData({ ...formData, customerType: e.target.value })}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white text-slate-800 font-bold focus:border-[#1E5BB8] outline-none"
-              >
-                <option value="Contractor">Contractor</option>
-                <option value="End User">End User</option>
-              </select>
-              {errors.customerType && <p className="text-[10px] text-rose-600 mt-1 font-bold">{errors.customerType}</p>}
+            {/* 2. Customer Type & Project Priority (%) */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-800 uppercase tracking-wide mb-1">
+                  2. Customer Type <span className="text-rose-600 font-black">*</span>
+                </label>
+                <select
+                  value={formData.customerType}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setFormData({
+                      ...formData,
+                      customerType: nextType,
+                      projectPriority: getPriorityForCustomerType(nextType)
+                    });
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white text-slate-800 font-bold focus:border-[#1E5BB8] outline-none"
+                >
+                  {CUSTOMER_TYPES.map((type) => (
+                    <option key={type} value={type}>{type}</option>
+                  ))}
+                  {!CUSTOMER_TYPES.includes(formData.customerType) && formData.customerType && (
+                    <option value={formData.customerType}>{formData.customerType}</option>
+                  )}
+                </select>
+                {errors.customerType && <p className="text-[10px] text-rose-600 mt-1 font-bold">{errors.customerType}</p>}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-800 uppercase tracking-wide mb-1">
+                  Project Priority (%)
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={`${formData.projectPriority ?? getPriorityForCustomerType(formData.customerType)}%`}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-800 font-black cursor-not-allowed outline-none"
+                />
+              </div>
             </div>
 
             {/* 3. Name (Contact Person - 50 Char) */}

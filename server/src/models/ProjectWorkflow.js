@@ -10,6 +10,11 @@ const projectWorkflowSchema = new mongoose.Schema(
       trim: true,
       index: true
     },
+    jobId: {
+      type: String,
+      trim: true,
+      index: true
+    },
     enquiryId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Enquiry',
@@ -87,6 +92,84 @@ const projectWorkflowSchema = new mongoose.Schema(
       min: 0,
       max: 100
     },
+    executionDetails: {
+      status: {
+        type: String,
+        enum: ['Not Started', 'Pending Execution', 'In Execution', 'Cleared', 'Returned'],
+        default: 'Not Started'
+      },
+      assignedAt: { type: Date, default: null },
+      assignedByName: { type: String, default: '' },
+      updatedAt: { type: Date, default: null },
+      updatedByName: { type: String, default: '' },
+      remarks: { type: String, default: '' },
+      clearedAt: { type: Date, default: null },
+      poChecklist: {
+        customerApprovedDrawing: { type: Boolean, default: false },
+        receiptOfProject: { type: Boolean, default: false },
+        mfc: { type: Boolean, default: false },
+        completedAt: { type: Date, default: null },
+        completedByName: { type: String, default: '' },
+        remarks: { type: String, default: '' }
+      },
+      sentToPOAfterDrawingAt: { type: Date, default: null },
+      sentToPOAfterDrawingByName: { type: String, default: '' },
+      materialListPdfUrl: { type: String, default: '' },
+      materialListPdfName: { type: String, default: '' },
+      materialListUploadedAt: { type: Date, default: null },
+      materialListUploadedByName: { type: String, default: '' },
+      materialListSentToExecutionAt: { type: Date, default: null },
+      materialListSentToExecutionByName: { type: String, default: '' },
+      materialListRemarks: { type: String, default: '' }
+    },
+    assemblyDetails: {
+      status: {
+        type: String,
+        enum: ['Not Started', 'Pending Assembly', 'In Assembly', 'Completed'],
+        default: 'Not Started'
+      },
+      sentAt: { type: Date, default: null },
+      sentByName: { type: String, default: '' },
+      remarks: { type: String, default: '' },
+      updatedAt: { type: Date, default: null },
+      updatedByName: { type: String, default: '' },
+      completedAt: { type: Date, default: null },
+      submittedToQCAt: { type: Date, default: null },
+      submittedToQCByName: { type: String, default: '' }
+    },
+    qcDetails: {
+      status: {
+        type: String,
+        enum: ['Not Started', 'Started', 'In Progress', 'Completed'],
+        default: 'Not Started'
+      },
+      remarks: { type: String, default: '' },
+      updatedAt: { type: Date, default: null },
+      updatedByName: { type: String, default: '' },
+      completedAt: { type: Date, default: null },
+      submittedToSalesAt: { type: Date, default: null },
+      submittedToSalesByName: { type: String, default: '' }
+    },
+    salesInstallationHandover: {
+      pdfUrl: { type: String, default: '' },
+      pdfName: { type: String, default: '' },
+      uploadedAt: { type: Date, default: null },
+      uploadedByName: { type: String, default: '' },
+      sentAt: { type: Date, default: null },
+      sentByName: { type: String, default: '' },
+      remarks: { type: String, default: '' }
+    },
+    installationDetails: {
+      status: {
+        type: String,
+        enum: ['Not Started', 'Started', 'Working', 'Completed'],
+        default: 'Not Started'
+      },
+      remarks: { type: String, default: '' },
+      updatedAt: { type: Date, default: null },
+      updatedByName: { type: String, default: '' },
+      completedAt: { type: Date, default: null }
+    },
     advancePaymentDetails: {
       amount: { type: Number, default: 0 },
       percentage: { type: Number, default: 50 },
@@ -128,12 +211,23 @@ const projectWorkflowSchema = new mongoose.Schema(
       drawingPdfUploadedByName: { type: String, default: '' },
       adminVerificationStatus: {
         type: String,
-        enum: ['Pending Upload', 'Pending Admin Verification', 'Sent to Stock Admin', 'Verified & Approved', 'Revision Required'],
+        enum: ['Pending Upload', 'Uploaded (Draft)', 'Pending Execution Verification', 'Pending Admin Verification', 'Sent to Stock Admin', 'Verified & Approved', 'Revision Required'],
         default: 'Pending Upload'
       },
       sentToStockAdminAt: { type: Date, default: null },
       sentToStockAdminBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       sentToStockAdminByName: { type: String, default: '' },
+      sentToSalesAt: { type: Date, default: null },
+      sentToSalesBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      sentToSalesByName: { type: String, default: '' },
+      customerSubmittedAt: { type: Date, default: null },
+      customerSubmittedByName: { type: String, default: '' },
+      customerAcceptedAt: { type: Date, default: null },
+      customerAcceptedByName: { type: String, default: '' },
+      customerAcceptanceNotes: { type: String, default: '' },
+      reassignedAt: { type: Date, default: null },
+      reassignedByName: { type: String, default: '' },
+      reassignedNote: { type: String, default: '' },
       adminVerifiedAt: { type: Date, default: null },
       adminVerifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       adminVerifiedByName: { type: String, default: '' },

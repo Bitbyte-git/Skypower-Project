@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../../api/client';
 import { StatusBadge } from '../../components/StatusBadge';
+import { getPriorityForCustomerType, getPriorityBadgeStyle } from '../../constants/customerPriority';
 import {
   Building2,
   Phone,
@@ -161,8 +162,13 @@ export const ClientProfile = () => {
             Company Demographics
           </h2>
           <div>
-            <span className="text-[10px] text-slate-400 uppercase font-semibold">Customer Type</span>
-            <p className="text-xs font-bold text-slate-800">{client.customerType}</p>
+            <span className="text-[10px] text-slate-400 uppercase font-semibold">Customer Type &amp; Priority</span>
+            <div className="flex items-center space-x-2 mt-0.5">
+              <p className="text-xs font-bold text-slate-800">{client.customerType}</p>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getPriorityBadgeStyle(getPriorityForCustomerType(client.customerType, client.projectPriority))}`}>
+                Priority: {getPriorityForCustomerType(client.customerType, client.projectPriority)}%
+              </span>
+            </div>
           </div>
           <div>
             <span className="text-[10px] text-slate-400 uppercase font-semibold">Location</span>

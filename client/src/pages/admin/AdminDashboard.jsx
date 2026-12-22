@@ -6,6 +6,7 @@ import { ActionKpiCard } from '../../components/ActionKpiCard';
 import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
 import { AdminAllTeamsMonitor } from '../../components/AdminAllTeamsMonitor';
 import { AdminPaymentClearanceQueue } from '../../components/AdminPaymentClearanceQueue';
+import { getPriorityForCustomerType, getPriorityBadgeStyle } from '../../constants/customerPriority';
 import {
   Clock,
   CheckCircle2,
@@ -20,27 +21,66 @@ import {
   CreditCard,
   MessageSquare,
   Activity,
-  ClipboardCheck
+  ClipboardCheck,
+  X
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
+  const [customerTypeFilter, setCustomerTypeFilter] = useState('ALL'); // 'ALL' | 'Firm' | 'Budgetary' | 'Tender'
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
   const [openNotesCount, setOpenNotesCount] = useState(0);
+  const [installationUpdates, setInstallationUpdates] = useState([]);
+  const [poPricePending, setPoPricePending] = useState([]);
+  const [clientApprovedPending, setClientApprovedPending] = useState([]);
+  const [forwardingPoId, setForwardingPoId] = useState(null);
+  const [dismissedInstMap, setDismissedInstMap] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('skypower_admin_dismissed_inst_notes') || '{}');
+    } catch {
+      return {};
+    }
+  });
+
+  const dismissAdminInstNote = (inst) => {
+    const key = String(inst.projectWorkflowId?.installationDetails?.updatedAt || inst.updatedAt || 'seen');
+    setDismissedInstMap((prev) => {
+      const next = { ...prev, [inst._id]: key };
+      localStorage.setItem('skypower_admin_dismissed_inst_notes', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const dismissAllAdminInstNotes = (list) => {
+    setDismissedInstMap((prev) => {
+      const next = { ...prev };
+      list.forEach((inst) => {
+        next[inst._id] = String(inst.projectWorkflowId?.installationDetails?.updatedAt || inst.updatedAt || 'seen');
+      });
+      localStorage.setItem('skypower_admin_dismissed_inst_notes', JSON.stringify(next));
+      return next;
+    });
+  };
 
   const fetchAdminDashboard = useCallback(async () => {
     try {
-      const [dashRes, qcRes, mfgRes] = await Promise.all([
+      const [dashRes, qcRes, mfgRes, instRes, poRes] = await Promise.all([
         api.get('/dashboard/admin'),
         api.get(ENDPOINTS.QUALITY.INSPECTIONS).catch(() => ({ inspections: [] })),
-        api.get(ENDPOINTS.MANUFACTURING.JOBS).catch(() => ({ jobs: [] }))
+        api.get(ENDPOINTS.MANUFACTURING.JOBS).catch(() => ({ jobs: [] })),
+        api.get(ENDPOINTS.INSTALLATION.JOBS).catch(() => ({ jobs: [] })),
+        api.get('/workflow/po-tracking').catch(() => ({ pos: [] }))
       ]);
 
       if (dashRes?.success) {
         setData(dashRes);
       }
+
+      const allPOs = poRes?.pos || [];
+      setPoPricePending(allPOs.filter((p) => p.poPricingStatus === 'Sent to Admin'));
+      setClientApprovedPending(allPOs.filter((p) => p.poPricingStatus === 'Client Approved - Pending Admin'));
 
       const pendingPays = (qcRes?.inspections || []).filter(
         (i) => i.finalPaymentProof?.adminStatus === 'Pending Admin Clearance'
@@ -52,6 +92,11 @@ export const AdminDashboard = () => {
         0
       );
       setOpenNotesCount(unresolvedNotes);
+
+      const instNotes = (instRes?.jobs || []).filter(
+        (j) => j.projectWorkflowId?.installationDetails?.updatedAt || (j.remarks && j.remarks.trim())
+      );
+      setInstallationUpdates(instNotes);
     } catch (err) {
       console.error('Failed to load admin dashboard:', err);
     } finally {
@@ -65,6 +110,20 @@ export const AdminDashboard = () => {
     return () => window.removeEventListener('focus', fetchAdminDashboard);
   }, [fetchAdminDashboard]);
 
+  const handleAdminForwardPO = async (po) => {
+    setForwardingPoId(po._id);
+    try {
+      const res = await api.post(`/workflow/po-tracking/${po._id}/admin-forward-to-po`, {});
+      if (res.success) {
+        await fetchAdminDashboard();
+      }
+    } catch (err) {
+      console.error('Failed to forward PO:', err);
+    } finally {
+      setForwardingPoId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
@@ -75,7 +134,12 @@ export const AdminDashboard = () => {
 
   const m = data?.metrics || {};
   const pendingEnquiriesCount = m.pendingApprovals || 0;
-  const totalTasksNow = pendingEnquiriesCount + pendingPaymentsCount + openNotesCount;
+  const totalTasksNow =
+    pendingEnquiriesCount +
+    pendingPaymentsCount +
+    openNotesCount +
+    poPricePending.length +
+    clientApprovedPending.length;
   const clearanceBadgeCount = pendingPaymentsCount + openNotesCount;
 
   return (
@@ -184,6 +248,79 @@ export const AdminDashboard = () => {
 
       {activeTab === 'overview' && (
         <>
+          {(() => {
+            const visibleInstUpdates = installationUpdates.filter(
+              (inst) =>
+                dismissedInstMap[inst._id] !==
+                String(inst.projectWorkflowId?.installationDetails?.updatedAt || inst.updatedAt || 'seen')
+            );
+            if (visibleInstUpdates.length === 0) return null;
+            return (
+            <div className="bg-violet-50 border border-violet-200 rounded-2xl p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center space-x-2 text-violet-900 text-xs font-black uppercase tracking-wider">
+                  <Activity className="w-4 h-4 text-violet-600 shrink-0" />
+                  <span>Installation &amp; Service Notes ({visibleInstUpdates.length})</span>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('teams')}
+                    className="px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    View in All Teams Monitor &rarr;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dismissAllAdminInstNotes(visibleInstUpdates)}
+                    className="p-1 rounded-lg text-violet-700 hover:bg-violet-200 cursor-pointer"
+                    title="Dismiss all"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {visibleInstUpdates.map((inst) => {
+                  const wfInst = inst.projectWorkflowId?.installationDetails;
+                  const noteText = wfInst?.remarks || inst.remarks || '';
+                  const statusText = wfInst?.status && wfInst.status !== 'Not Started' ? wfInst.status : inst.status;
+                  return (
+                    <div key={inst._id} className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2 rounded-xl border border-violet-200 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-black text-violet-800">{inst.serviceJobNumber}</span>
+                        <span className="font-mono font-bold text-slate-600">{inst.projectWorkflowId?.jobId || inst.projectTrackingId}</span>
+                        <span className="font-bold text-slate-800">{inst.enquiryId?.project?.projectName || 'Switchgear Project'}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-bold text-[11px]">
+                          {statusText}
+                        </span>
+                        {noteText && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-200 text-slate-950 font-black border border-amber-400">
+                            {noteText}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <span className="text-[11px] text-slate-500 font-semibold">
+                          by {wfInst?.updatedByName || inst.updatedByName || 'Installation Dept'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => dismissAdminInstNote(inst)}
+                          className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          title="Remove note"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            );
+          })()}
+
           {/* WHAT WORK DO I HAVE TO DO NOW? */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -297,6 +434,71 @@ export const AdminDashboard = () => {
                 </button>
               </div>
             </div>
+
+            {(clientApprovedPending.length > 0 || poPricePending.length > 0) && (
+              <div className="mt-4 space-y-3">
+                {clientApprovedPending.map((po) => (
+                  <div
+                    key={po._id}
+                    className="p-4 rounded-xl bg-emerald-50 border-2 border-emerald-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-bold uppercase">
+                          Client Approved (From Sales)
+                        </span>
+                        {po.jobId && (
+                          <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[11px] font-bold">
+                            {po.jobId}
+                          </span>
+                        )}
+                        <span className="font-mono text-xs font-bold text-blue-700">
+                          {po.adminQuotationNumber || po.poId}
+                        </span>
+                        <span className="text-xs font-extrabold text-slate-900">{po.projectTitle}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Submitted by <strong>{po.clientApprovedByName || 'Sales Team'}</strong>
+                        {po.clientApprovalRemarks ? ` • Note: ${po.clientApprovalRemarks}` : ''} • Value:{' '}
+                        <strong>₹ {Number(po.adminQuotationAmount || po.poVerifiedTotalAmount || 0).toLocaleString('en-IN')}</strong>
+                      </p>
+                    </div>
+                    <div className="flex items-center space-x-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={forwardingPoId === po._id}
+                        onClick={() => handleAdminForwardPO(po)}
+                        className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{forwardingPoId === po._id ? 'Moving...' : 'Approve & Move to PO Team'}</span>
+                      </button>
+                      <Link
+                        to="/admin/approvals/pending"
+                        className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold"
+                      >
+                        Details
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+
+                {poPricePending.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="text-xs text-blue-950 font-semibold">
+                      <strong>{poPricePending.length}</strong> PO Inventory Price submission(s) waiting for Admin to generate a new quotation for Sales.
+                    </div>
+                    <Link
+                      to="/admin/approvals/pending"
+                      className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-[#0A4076] hover:bg-[#062B59] text-white text-xs font-bold shrink-0"
+                    >
+                      <span>Open Price Monitor</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
       {/* Financial Pipeline Overview */}
@@ -431,12 +633,51 @@ export const AdminDashboard = () => {
 
         <div className="overflow-x-auto">
           {(() => {
-            const pendingQueue = (data?.urgentPending && data.urgentPending.length > 0)
+            const rawQueue = (data?.urgentPending && data.urgentPending.length > 0)
               ? data.urgentPending
               : (data?.recentPendingApprovals || []);
 
+            const getEnqType = (enq) => enq.customerType || enq.clientId?.customerType || 'Firm';
+            const getEnqPriority = (enq) => getPriorityForCustomerType(getEnqType(enq), enq.projectPriority ?? enq.clientId?.projectPriority);
+
+            const firmCount = rawQueue.filter((e) => getEnqType(e) === 'Firm').length;
+            const budgetaryCount = rawQueue.filter((e) => getEnqType(e) === 'Budgetary').length;
+            const tenderCount = rawQueue.filter((e) => getEnqType(e) === 'Tender').length;
+
+            const pendingQueue = rawQueue
+              .filter((e) => customerTypeFilter === 'ALL' || getEnqType(e) === customerTypeFilter)
+              .slice()
+              .sort((a, b) => getEnqPriority(b) - getEnqPriority(a));
+
             return (
-              <table className="w-full text-left border-collapse text-sm">
+              <>
+                <div className="px-6 py-3 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-2">
+                  {[
+                    { key: 'ALL', label: 'All Types', count: rawQueue.length },
+                    { key: 'Firm', label: 'Firm (100%)', count: firmCount },
+                    { key: 'Budgetary', label: 'Budgetary (80%)', count: budgetaryCount },
+                    { key: 'Tender', label: 'Tender (50%)', count: tenderCount }
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setCustomerTypeFilter(tab.key)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
+                        customerTypeFilter === tab.key
+                          ? 'bg-[#102B50] text-white shadow-xs'
+                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                        customerTypeFilter === tab.key ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                      }`}>
+                        {tab.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b font-bold uppercase text-xs tracking-wider" style={{ background: '#EDF4FC', color: '#17365D', borderColor: '#DCE7F3' }}>
                     <th className="py-4 px-5 whitespace-nowrap">ERN Docket</th>
@@ -477,6 +718,9 @@ export const AdminDashboard = () => {
                                 <span className="font-semibold" style={{ color: '#0878C9' }}>
                                   {enq.customerType || enq.clientId?.customerType}
                                 </span>
+                                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold border ${getPriorityBadgeStyle(getPriorityForCustomerType(enq.customerType || enq.clientId?.customerType, enq.projectPriority ?? enq.clientId?.projectPriority))}`}>
+                                  {getPriorityForCustomerType(enq.customerType || enq.clientId?.customerType, enq.projectPriority ?? enq.clientId?.projectPriority)}%
+                                </span>
                               </>
                             )}
                           </div>
@@ -511,6 +755,7 @@ export const AdminDashboard = () => {
                   )}
                 </tbody>
               </table>
+              </>
             );
           })()}
         </div>

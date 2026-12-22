@@ -28,13 +28,15 @@ import {
 import factoryBuildingImg from '../assets/sky-power-building.png';
 
 export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
-  const { user, isAdmin, isManager, isPOTeam, isAccountant, isStockAdmin, isDesignEngineer, isManufacturing, isQualityTesting, isDelivery, isInstallation } = useAuth();
+  const { user, isAdmin, isManager, isPOTeam, isAccountant, isStockAdmin, isDesignEngineer, isManufacturing, isAssembly, isExecution, isQualityTesting, isDelivery, isInstallation } = useAuth();
   const location = useLocation();
 
   const getDashboardPath = () => {
     if (isAdmin) return '/admin/dashboard';
     if (isManager) return '/manager/dashboard';
     if (isPOTeam) return '/po/tracking';
+    if (isExecution || user?.role === 'EXECUTION') return '/execution/dashboard';
+    if (isAssembly || user?.role === 'ASSEMBLY') return '/assembly/dashboard';
     if (isAccountant || user?.role === 'ACCOUNTANT') return '/departments/workflow?dept=3';
     if (isStockAdmin || user?.role === 'STOCK_ADMIN') return '/inventory';
     if (isManufacturing || user?.role === 'MANUFACTURING') return '/manufacturing/dashboard';
@@ -47,13 +49,19 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
 
   const navItems = [
     {
-      name: isManager
+      name: isAdmin
+        ? 'Dashboard'
+        : isManager
         ? 'Manager Console'
         : isPOTeam
         ? 'PO Tracking Portal'
+        : isExecution || user?.role === 'EXECUTION'
+        ? 'Execution Dept'
+        : isAssembly || user?.role === 'ASSEMBLY'
+        ? 'Assembly Dept'
         : isAccountant || user?.role === 'ACCOUNTANT'
         ? 'Advance Payment Queue'
-        : isStockAdmin || user?.role === 'STOCK_ADMIN'
+        : user?.role === 'STOCK_ADMIN'
         ? 'Inventory & Stores'
         : isManufacturing || user?.role === 'MANUFACTURING'
         ? 'Manufacturing Console'
@@ -62,12 +70,12 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
         : isDelivery || user?.role === 'DELIVERY'
         ? 'Dispatch & Delivery'
         : isInstallation || user?.role === 'INSTALLATION'
-        ? 'Installation & Services'
+        ? 'Installation'
         : isDesignEngineer || user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER'
         ? 'Engineering Console'
         : 'Dashboard',
       path: getDashboardPath(),
-      icon: isAccountant || user?.role === 'ACCOUNTANT' ? CreditCard : (isStockAdmin || user?.role === 'STOCK_ADMIN' ? Boxes : (isManufacturing || user?.role === 'MANUFACTURING' ? Factory : (isQualityTesting || user?.role === 'QUALITY_TESTING' ? ShieldCheck : (isDelivery || user?.role === 'DELIVERY' ? Truck : (isInstallation || user?.role === 'INSTALLATION' ? Settings : (isDesignEngineer || user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' ? Cpu : LayoutDashboard))))))
+      icon: isAdmin ? LayoutDashboard : (isAccountant || user?.role === 'ACCOUNTANT' ? CreditCard : (user?.role === 'STOCK_ADMIN' ? Boxes : (isManufacturing || user?.role === 'MANUFACTURING' ? Factory : (isQualityTesting || user?.role === 'QUALITY_TESTING' ? ShieldCheck : (isDelivery || user?.role === 'DELIVERY' ? Truck : (isInstallation || user?.role === 'INSTALLATION' ? Settings : (isDesignEngineer || user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' ? Cpu : LayoutDashboard)))))))
     },
     {
       name: '10-Dept Workflow',
@@ -76,10 +84,51 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
       badge: 'DEPT'
     },
     {
+      name: 'Execution Handoffs',
+      path: '/po/execution-handoffs',
+      icon: FileCheck2,
+      badge: 'MFC'
+    },
+    {
+      name: 'PO Intake',
+      path: '/execution/po-intake',
+      icon: Clock,
+      badge: 'Pre-Draw'
+    },
+    {
+      name: 'Drawing Verification',
+      path: '/execution/drawing-verification',
+      icon: FileCheck2,
+      badge: 'PDF'
+    },
+    {
+      name: 'Production & QC',
+      path: '/execution/production',
+      icon: Factory
+    },
+    {
       name: 'Enquiry & CRM',
       path: '/workflow',
       icon: FileSpreadsheet,
       badge: 'New'
+    },
+    {
+      name: 'Quotations',
+      path: '/quotations',
+      icon: FileText,
+      badge: 'Offers'
+    },
+    {
+      name: 'Execution Works',
+      path: '/sales/execution-drawings',
+      icon: FileCheck2,
+      badge: 'Exec'
+    },
+    {
+      name: 'QC Passed',
+      path: '/sales/qc-approved',
+      icon: ShieldCheck,
+      badge: 'QC'
     },
     {
       name: 'Clients & Customers',
@@ -173,6 +222,7 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
     { name: 'Quality Control', path: '/quality/dashboard', icon: ShieldCheck, badge: 'Mod 7' },
     { name: 'Dispatch & Delivery', path: '/delivery/dashboard', icon: Truck, badge: 'Mod 8' },
     { name: 'Installation & Services', path: '/installation/dashboard', icon: Settings, badge: 'Mod 9' },
+    { name: 'Services', path: '/installation/services', icon: ShieldCheck, badge: 'AMC' },
     { name: 'Advance Payment', path: '/departments/workflow?dept=3', icon: CreditCard, badge: 'Stage 3' },
     { name: 'Drawing & OA', path: '/departments/workflow?dept=4', icon: FileText, badge: 'Stage 4' },
     { name: 'Reports & Analytics', path: '/reports', icon: BarChart3 },
@@ -317,12 +367,62 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
 
         {navItems
           .filter((item) => {
-            // STRICT: PO Team cannot see anything related to payments or financial operations
-            if (isPOTeam) {
-              const isPayment =
-                item.path.startsWith('/payments') ||
-                item.name.toLowerCase().includes('payment');
-              if (isPayment) return false;
+            // Sales: Dashboard, Enquiry & CRM, Quotations, Execution Works, QC Passed, and Order Tracking
+            if (user?.role === 'SALES' && !isAdmin && !isManager) {
+              return (
+                item.path === '/sales/dashboard' ||
+                item.path === '/workflow' ||
+                item.path === '/quotations' ||
+                item.path === '/sales/execution-drawings' ||
+                item.path === '/sales/qc-approved' ||
+                item.path === '/orders/tracking'
+              );
+            }
+            // PO Team: PO Tracking Portal, Execution Handoffs, Inventory & Stock, 10-Dept Workflow, Order Tracking, Profile
+            if (isPOTeam && !isAdmin && !isManager) {
+              if (item.name === 'Product Master') return false;
+              return (
+                item.path === '/po/tracking' ||
+                item.path === '/po/execution-handoffs' ||
+                item.path === '/inventory' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
+            }
+            // Execution Department: Execution Console, PO Intake, Drawing Verification, Production & QC, Inventory & Stock, 10-Dept Workflow, Order Tracking, Profile
+            if ((isExecution || user?.role === 'EXECUTION') && !isAdmin && !isManager) {
+              if (item.name === 'Product Master') return false;
+              return (
+                item.path === '/execution/dashboard' ||
+                item.path === '/execution/po-intake' ||
+                item.path === '/execution/drawing-verification' ||
+                item.path === '/execution/production' ||
+                item.path === '/inventory' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
+            }
+            // Assembly Department: Assembly Dept, Inventory & Stock, 10-Dept Workflow, Order Tracking, Profile
+            if ((isAssembly || user?.role === 'ASSEMBLY') && !isAdmin && !isManager) {
+              if (item.name === 'Product Master') return false;
+              return (
+                item.path === '/assembly/dashboard' ||
+                item.path === '/inventory' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
+            }
+            // Accountant: Advance Payment Queue, 10-Dept Workflow, Order Tracking, Profile
+            if ((isAccountant || user?.role === 'ACCOUNTANT') && !isAdmin && !isManager) {
+              return (
+                item.path === '/departments/workflow?dept=3' ||
+                item.path === '/departments/workflow' ||
+                item.path === '/orders/tracking' ||
+                item.path === '/profile'
+              );
             }
             // Design Engineer: only keep Engineering Console, Engineering Projects, Drawing & OA, 10-Dept Workflow (tracking), Order Tracking, System Setup
             if (isDesignEngineer && !isAdmin && !isManager) {
@@ -337,21 +437,23 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
               ];
               return allowedPaths.includes(item.path);
             }
-            // Manufacturing & Production: Manufacturing Console, Project Tracking (10-Dept Workflow), Order Tracking & Profile
+            // Manufacturing & Production: Manufacturing Console, Inventory & Stock, Project Tracking (10-Dept Workflow), Order Tracking & Profile
             if (isManufacturing && !isAdmin && !isManager) {
-              if (item.name === 'Production') return false;
+              if (item.name === 'Production' || item.name === 'Product Master') return false;
               return (
                 item.path === '/manufacturing/dashboard' ||
+                item.path === '/inventory' ||
                 item.path === '/departments/workflow' ||
                 item.path === '/orders/tracking' ||
                 item.path === '/profile'
               );
             }
-            // Quality & Testing: Quality & Testing Console, Project Tracking (10-Dept Workflow), Order Tracking & Profile
+            // Quality & Testing: Quality & Testing Console, Inventory & Stock, Project Tracking (10-Dept Workflow), Order Tracking & Profile
             if (isQualityTesting && !isAdmin && !isManager) {
-              if (item.name === 'Quality Control') return false;
+              if (item.name === 'Quality Control' || item.name === 'Product Master') return false;
               return (
                 item.path === '/quality/dashboard' ||
+                item.path === '/inventory' ||
                 item.path === '/departments/workflow' ||
                 item.path === '/orders/tracking' ||
                 item.path === '/profile'
@@ -372,6 +474,7 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
               if (item.name === 'Installation & Services' && item.badge === 'Mod 9') return false;
               return (
                 item.path === '/installation/dashboard' ||
+                item.path === '/installation/services' ||
                 item.path === '/departments/workflow' ||
                 item.path === '/orders/tracking' ||
                 item.path === '/profile'
@@ -387,7 +490,16 @@ export const Sidebar = ({ isOpen = false, onClose = () => {} }) => {
                 item.path === '/profile'
               );
             }
-            return true;
+            // Admin / Manager: keep clean executive & module oversight routes without Sales/dept sub-modules
+            const allowedForAdmin = new Set([
+              'Dashboard',
+              'Manager Console',
+              '10-Dept Workflow',
+              'Order Tracking',
+              'Reports & Analytics',
+              'System Setup'
+            ]);
+            return allowedForAdmin.has(item.name);
           })
           .map((item) => {
           const Icon = item.icon;

@@ -5,13 +5,19 @@ import { ProjectWorkflow } from '../models/ProjectWorkflow.js';
 import { Department } from '../models/Department.js';
 import { DepartmentApproval } from '../models/DepartmentApproval.js';
 import { WorkflowHistory } from '../models/WorkflowHistory.js';
-import { generateNextClientID, generateNextERN, generateNextPOID } from '../services/counterService.js';
+import { InventoryItem } from '../models/InventoryItem.js';
+import { Quotation } from '../models/Quotation.js';
+import { SystemSetting } from '../models/SystemSetting.js';
+import { generateNextClientID, generateNextERN, generateNextPOID, generateNextQuotationNumber } from '../services/counterService.js';
+import { generateQuotationPDF } from '../services/pdfService.js';
 import { logActivity } from '../services/auditService.js';
 import { USER_ROLES } from '../constants/roles.js';
 import { initializeProjectWorkflow, syncPendingEnquiries } from '../services/seedService.js';
-import { APPROVAL_STATUSES, DEPARTMENT_APPROVAL_STATUSES, PROJECT_WORKFLOW_STATUSES } from '../constants/statuses.js';
+import { APPROVAL_STATUSES, DEPARTMENT_APPROVAL_STATUSES, PROJECT_WORKFLOW_STATUSES, QUOTATION_STATUSES } from '../constants/statuses.js';
 import { SalesOrder } from '../models/SalesOrder.js';
 import { syncEngineeringProjectForOrder } from './engineeringController.js';
+import { resolveProjectPriority } from '../constants/customerPriority.js';
+import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 
 /**
  * Step 1: Validate or Register Client
@@ -35,9 +41,53 @@ export const registerOrSelectClient = async (req, res, next) => {
         });
       }
 
-      // Ensure client has a formatted clientId
+      // Ensure client has a formatted clientId and apply any edits from Step 1 revisit
+      let clientChanged = false;
       if (!existingClient.clientId) {
         existingClient.clientId = await generateNextClientID();
+        clientChanged = true;
+      }
+      if (companyName && companyName.trim()) {
+        const normalizedCompany = companyName.trim().toUpperCase();
+        if (existingClient.companyName !== normalizedCompany) {
+          existingClient.companyName = normalizedCompany;
+          clientChanged = true;
+        }
+      }
+      if (name !== undefined && name.trim()) {
+        const trimmedName = name.trim();
+        if (existingClient.name !== trimmedName || existingClient.clientName !== trimmedName) {
+          existingClient.name = trimmedName;
+          existingClient.clientName = trimmedName;
+          clientChanged = true;
+        }
+      }
+      if (customerType && customerType.trim() && existingClient.customerType !== customerType.trim()) {
+        existingClient.customerType = customerType.trim();
+        clientChanged = true;
+      }
+      if (contactPerson && contactPerson.trim() && existingClient.contactPerson !== contactPerson.trim()) {
+        existingClient.contactPerson = contactPerson.trim();
+        clientChanged = true;
+      }
+      if (mobile && /^[0-9]{10}$/.test(String(mobile).trim()) && existingClient.mobile !== String(mobile).trim()) {
+        existingClient.mobile = String(mobile).trim();
+        clientChanged = true;
+      }
+      if (email !== undefined && existingClient.email !== String(email || '').trim().toLowerCase()) {
+        existingClient.email = String(email || '').trim().toLowerCase();
+        clientChanged = true;
+      }
+      if (siteAddress !== undefined && existingClient.siteAddress !== String(siteAddress || '').trim()) {
+        existingClient.siteAddress = String(siteAddress || '').trim();
+        clientChanged = true;
+      }
+      const resolvedPriority = resolveProjectPriority(existingClient.customerType, existingClient.projectPriority);
+      if (existingClient.projectPriority !== resolvedPriority) {
+        existingClient.projectPriority = resolvedPriority;
+        clientChanged = true;
+      }
+      if (clientChanged) {
         await existingClient.save();
       }
 
@@ -75,15 +125,6 @@ export const registerOrSelectClient = async (req, res, next) => {
       });
     }
 
-    // Check duplicate by mobile
-    const duplicateMobile = await Client.findOne({ mobile: mobile.trim() });
-    if (duplicateMobile) {
-      return res.status(409).json({
-        success: false,
-        message: `Contact number '${mobile}' is already registered under '${duplicateMobile.companyName}' (Client ID: ${duplicateMobile.clientId || 'Registered'}).`
-      });
-    }
-
     // Generate unique Client ID: SP-CL-YYYY-XXXX
     const newGeneratedClientId = await generateNextClientID();
     const resolvedName = (name || clientName || companyName || '').trim();
@@ -92,8 +133,9 @@ export const registerOrSelectClient = async (req, res, next) => {
       clientId: newGeneratedClientId,
       name: resolvedName,
       clientName: resolvedName,
-      companyName: companyName.trim(),
+      companyName: companyName.trim().toUpperCase(),
       customerType: customerType.trim(),
+      projectPriority: resolveProjectPriority(customerType),
       contactPerson: contactPerson.trim(),
       mobile: mobile.trim(),
       email: email ? email.trim().toLowerCase() : '',
@@ -132,7 +174,7 @@ export const searchExistingClients = async (req, res, next) => {
       const recentClients = await Client.find({})
         .sort({ createdAt: -1 })
         .limit(10)
-        .select('clientId name clientName companyName customerType contactPerson mobile email siteAddress');
+        .select('clientId name clientName companyName customerType projectPriority contactPerson mobile email siteAddress');
       return res.status(200).json({ success: true, clients: recentClients });
     }
 
@@ -149,7 +191,7 @@ export const searchExistingClients = async (req, res, next) => {
     })
       .sort({ createdAt: -1 })
       .limit(20)
-      .select('clientId name clientName companyName customerType contactPerson mobile email siteAddress');
+      .select('clientId name clientName companyName customerType projectPriority contactPerson mobile email siteAddress');
 
     return res.status(200).json({
       success: true,
@@ -210,6 +252,14 @@ export const saveWorkflowDraft = async (req, res, next) => {
         return res.status(404).json({ success: false, message: 'Enquiry draft not found.' });
       }
 
+      const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+      if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
+        return res.status(403).json({
+          success: false,
+          message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Changes are only allowed if Admin returns it for correction.`
+        });
+      }
+
       if (project) enquiry.project = { ...enquiry.project, ...project };
       if (products && products.length > 0) enquiry.products = formattedProducts;
       if (commercialPricing) {
@@ -225,11 +275,6 @@ export const saveWorkflowDraft = async (req, res, next) => {
         }
       }
       if (clientCustomId) enquiry.clientCustomId = clientCustomId;
-
-      // Automatically transition to Pending Approval when products and pricing are configured
-      if ((step >= 4 || (enquiry.products && enquiry.products.length > 0)) && enquiry.approvalStatus === 'Draft') {
-        enquiry.approvalStatus = 'Pending Approval';
-      }
 
       // Update current revision snapshot
       if (enquiry.offeringRevisions && enquiry.offeringRevisions.length > 0) {
@@ -262,7 +307,8 @@ export const saveWorkflowDraft = async (req, res, next) => {
       ern,
       clientId: client._id,
       clientCustomId,
-      customerType: client.customerType || 'Contractor',
+      customerType: client.customerType || 'Firm',
+      projectPriority: resolveProjectPriority(client.customerType, client.projectPriority),
       offerDate: new Date(),
       expectedProjectValue: initialTotalAmount,
       project: {
@@ -307,7 +353,7 @@ export const saveWorkflowDraft = async (req, res, next) => {
         amountInWords: 'Fifty Nine Thousand Rupees Only.'
       },
       assignedSalesEngineer: req.user._id,
-      approvalStatus: step >= 4 || formattedProducts.length > 0 ? 'Pending Approval' : 'Draft',
+      approvalStatus: 'Draft',
       currentOfferingVersion: initialVersion,
       offeringRevisions: [
         {
@@ -362,6 +408,14 @@ export const getWorkflowEnquiry = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
+    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
+      return res.status(403).json({
+        success: false,
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+      });
+    }
+
     return res.status(200).json({
       success: true,
       enquiry
@@ -392,6 +446,14 @@ export const createOfferingRevision = async (req, res, next) => {
     }
     if (!enquiry) {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
+    }
+
+    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
+      return res.status(403).json({
+        success: false,
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+      });
     }
 
     const currentRevisions = enquiry.offeringRevisions || [];
@@ -496,6 +558,14 @@ export const sendOfferingToClient = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
+    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
+      return res.status(403).json({
+        success: false,
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+      });
+    }
+
     const targetVersion = versionId || enquiry.currentOfferingVersion;
     const rev = (enquiry.offeringRevisions || []).find((r) => r.versionId === targetVersion);
     if (rev) {
@@ -535,7 +605,13 @@ export const createOrGetPOForEnquiry = async (enquiry, user = null, remarks = ''
 
   // Check if PO already exists for this enquiry to prevent duplicates
   let existingPO = await PurchaseOrder.findOne({ enquiryId: enquiry._id });
-  if (existingPO) return existingPO;
+  if (existingPO) {
+    if (!existingPO.jobId && enquiry.jobId) {
+      existingPO.jobId = enquiry.jobId;
+      await existingPO.save();
+    }
+    return existingPO;
+  }
 
   // Generate unique PO ID: PO-YYYY-XXXX (e.g. PO-2026-0089)
   const poId = await generateNextPOID();
@@ -562,6 +638,7 @@ export const createOrGetPOForEnquiry = async (enquiry, user = null, remarks = ''
 
   const po = await PurchaseOrder.create({
     poId,
+    jobId: enquiry.jobId || '',
     enquiryId: enquiry._id,
     ern: enquiry.ern,
     clientId: clientCustomId, // Strictly Client ID only
@@ -625,6 +702,14 @@ export const finalizeAndSendToPO = async (req, res, next) => {
     }
     if (!enquiry) {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
+    }
+
+    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
+      return res.status(403).json({
+        success: false,
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+      });
     }
 
     // STRICT ISO CLEARANCE GATE: Only Admin-Approved projects can be handed over to PO Team
@@ -700,6 +785,7 @@ export const getPOTrackingList = async (req, res, next) => {
     if (search) {
       query.$or = [
         { poId: { $regex: search, $options: 'i' } },
+        { jobId: { $regex: search, $options: 'i' } },
         { clientId: { $regex: search, $options: 'i' } },
         { projectTitle: { $regex: search, $options: 'i' } }
       ];
@@ -713,26 +799,128 @@ export const getPOTrackingList = async (req, res, next) => {
       .limit(Number(limit))
       .populate('submittedBy', 'name');
 
-    // If PO Team, return strictly restricted fields
+    const poEnqIds = pos.map((p) => p.enquiryId).filter(Boolean);
+    const [wfDocs, enqDocs, quotDocs] = await Promise.all([
+      poEnqIds.length > 0
+        ? ProjectWorkflow.find({ enquiryId: { $in: poEnqIds } })
+            .select('enquiryId jobId projectTrackingId executionDetails drawingOADetails')
+            .lean()
+        : [],
+      poEnqIds.length > 0
+        ? Enquiry.find({ _id: { $in: poEnqIds } })
+            .select('products commercialPricing expectedProjectValue offeringRevisions')
+            .lean()
+        : [],
+      poEnqIds.length > 0
+        ? Quotation.find({ enquiryId: { $in: poEnqIds } })
+            .sort({ createdAt: -1 })
+            .select('enquiryId formattedQuotationNumber productPricing subTotal finalQuotationValue')
+            .lean()
+        : []
+    ]);
+    const wfByEnqId = new Map(wfDocs.map((w) => [String(w.enquiryId), w]));
+    const enqById = new Map(enqDocs.map((e) => [String(e._id), e]));
+    const quotByEnqId = new Map();
+    quotDocs.forEach((q) => {
+      if (!quotByEnqId.has(String(q.enquiryId))) {
+        quotByEnqId.set(String(q.enquiryId), q);
+      }
+    });
+
+    // If PO Team, return Job ID + Project details + Product Prices (no client personal details)
     const safePOs = pos.map((po) => {
+      const wf = po.enquiryId ? wfByEnqId.get(String(po.enquiryId)) : null;
+      const enq = po.enquiryId ? enqById.get(String(po.enquiryId)) : null;
+      const latestQuot = po.enquiryId ? quotByEnqId.get(String(po.enquiryId)) : null;
+      const latestRev = enq?.offeringRevisions?.length
+        ? enq.offeringRevisions[enq.offeringRevisions.length - 1]
+        : null;
+
+      const totalQty = (po.products || []).reduce((s, p) => s + (Number(p.quantity) || 1), 0) || 1;
+      const fallbackEnqTotal = Number(
+        latestQuot?.subTotal ||
+        enq?.commercialPricing?.subTotal ||
+        enq?.commercialPricing?.totalAmount ||
+        enq?.expectedProjectValue ||
+        po.finalApprovedAmount ||
+        0
+      );
+
+      const productsWithPrices = (po.products || []).map((prod, idx) => {
+        const plain = prod.toObject ? prod.toObject() : { ...prod };
+        const enqProd = enq?.products?.[idx];
+        const revProd = latestRev?.products?.[idx];
+        const quotProd = latestQuot?.productPricing?.[idx];
+        const verifiedProd = po.poVerifiedItems?.[idx];
+
+        const salesUnitPrice = Number(
+          quotProd?.unitPrice ||
+          enqProd?.basicPrice ||
+          enqProd?.estimatedUnitValue ||
+          revProd?.basicPrice ||
+          (fallbackEnqTotal > 0 ? Math.round(fallbackEnqTotal / totalQty) : 0)
+        );
+        const unitPrice = Number(verifiedProd?.currentInventoryPrice > 0 ? verifiedProd.currentInventoryPrice : salesUnitPrice);
+        const qty = Number(plain.quantity || 1);
+        return {
+          ...plain,
+          approxUnitPrice: salesUnitPrice,
+          unitPrice,
+          lineTotal: qty * unitPrice
+        };
+      });
+
+      const computedProductsSum = productsWithPrices.reduce((s, p) => s + (Number(p.lineTotal) || 0), 0);
+      const resolvedApprovedAmount = Number(
+        po.finalApprovedAmount ||
+        latestQuot?.finalQuotationValue ||
+        enq?.commercialPricing?.totalAmount ||
+        enq?.expectedProjectValue ||
+        computedProductsSum ||
+        0
+      );
+
       const base = {
         _id: po._id,
         poId: po.poId,
-        clientId: po.clientId, // Client ID only
+        enquiryId: po.enquiryId,
+        jobId: wf?.jobId || po.jobId || '',
+        projectTrackingId: wf?.projectTrackingId || '',
         projectId: po.projectId,
         projectTitle: po.projectTitle,
         segment: po.segment,
         subSegment: po.subSegment,
-        offeringVersionId: po.offeringVersionId,
-        products: po.products,
+        products: productsWithPrices,
+        finalApprovedAmount: resolvedApprovedAmount,
+        poPricingStatus: po.poPricingStatus || 'Not Checked',
+        poVerifiedItems: po.poVerifiedItems || [],
+        poVerifiedSubTotal: po.poVerifiedSubTotal || 0,
+        poVerifiedGstAmount: po.poVerifiedGstAmount || 0,
+        poVerifiedTotalAmount: po.poVerifiedTotalAmount || 0,
+        poPriceRemarks: po.poPriceRemarks || '',
+        poPriceSentToAdminByName: po.poPriceSentToAdminByName || '',
+        adminQuotationNumber: po.adminQuotationNumber || latestQuot?.formattedQuotationNumber || '',
+        adminQuotationAmount: po.adminQuotationAmount || latestQuot?.finalQuotationValue || 0,
         status: po.status,
         submittedAt: po.submittedAt,
-        timeline: po.timeline
+        timeline: po.timeline,
+        sentToPOAfterDrawingAt: wf?.executionDetails?.sentToPOAfterDrawingAt || null,
+        sentToPOAfterDrawingByName: wf?.executionDetails?.sentToPOAfterDrawingByName || '',
+        executionChecklist: wf?.executionDetails?.poChecklist || null,
+        drawingPdfUrl: wf?.drawingOADetails?.drawingPdfUrl || '',
+        drawingPdfName: wf?.drawingOADetails?.drawingPdfName || '',
+        customerAcceptanceNotes: wf?.drawingOADetails?.customerAcceptanceNotes || '',
+        materialListPdfUrl: wf?.executionDetails?.materialListPdfUrl || '',
+        materialListPdfName: wf?.executionDetails?.materialListPdfName || '',
+        materialListSentToExecutionAt: wf?.executionDetails?.materialListSentToExecutionAt || null,
+        materialListSentToExecutionByName: wf?.executionDetails?.materialListSentToExecutionByName || '',
+        materialListRemarks: wf?.executionDetails?.materialListRemarks || ''
       };
 
-      // Sales & Admin can also see financial value
+      // Sales & Admin can also see clientId, offeringVersionId, and ERN
       if (!isPOTeam) {
-        base.finalApprovedAmount = po.finalApprovedAmount;
+        base.clientId = po.clientId;
+        base.offeringVersionId = po.offeringVersionId;
         base.ern = po.ern;
       }
 
@@ -762,6 +950,16 @@ export const updatePOStatus = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
     }
 
+    if (
+      ['Completed', 'Engineering Cleared', 'Production Handover', 'Rejected'].includes(status) &&
+      ['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(po.poPricingStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Approval Frozen: Price change / Client quotation approval is pending Admin & Client confirmation. Wait until Admin forwards it back to PO Team.'
+      });
+    }
+
     po.status = status || po.status;
     po.timeline.push({
       status: po.status,
@@ -773,7 +971,7 @@ export const updatePOStatus = async (req, res, next) => {
     await po.save();
 
     let advancedWorkflow = null;
-    // When PO is Completed, automatically advance the 10-Dept workflow to Stage 3: Advance Payment
+    // When PO is Completed, forward to Execution Department (before Advance Payment)
     if (po.status === 'Completed') {
       const workflow = await ProjectWorkflow.findOne({ enquiryId: po.enquiryId });
       if (workflow) {
@@ -784,23 +982,20 @@ export const updatePOStatus = async (req, res, next) => {
               status: DEPARTMENT_APPROVAL_STATUSES.ACCEPTED,
               reviewedBy: req.user._id,
               reviewedAt: new Date(),
-              remarks: notes || 'PO technical execution completed. Cleared for Stage 3: Advance Payment.'
+              remarks: notes || 'PO technical execution completed. Forwarded to Execution Department.'
             }
           );
 
-          await DepartmentApproval.findOneAndUpdate(
-            { workflowId: workflow._id, departmentSequence: 3 },
-            {
-              status: DEPARTMENT_APPROVAL_STATUSES.PENDING
-            }
-          );
-
-          const dept3 = await Department.findOne({ sequenceNumber: 3 });
-          workflow.currentDepartmentId = dept3?._id || workflow.currentDepartmentId;
-          workflow.currentDepartmentCode = 'ACCOUNTANT';
-          workflow.currentDepartmentSequence = 3;
+          workflow.currentDepartmentCode = 'EXECUTION';
           workflow.overallStatus = PROJECT_WORKFLOW_STATUSES.UNDER_DEPARTMENT_REVIEW;
-          workflow.completionPercentage = 30;
+          workflow.completionPercentage = 25;
+          workflow.executionDetails = {
+            ...(workflow.executionDetails?.toObject ? workflow.executionDetails.toObject() : workflow.executionDetails || {}),
+            status: 'Pending Execution',
+            assignedAt: new Date(),
+            assignedByName: req.user.name,
+            remarks: notes || 'Approved by PO Team and forwarded to Execution Department.'
+          };
           await workflow.save();
 
           await WorkflowHistory.create({
@@ -912,6 +1107,14 @@ export const submitWorkflowForApproval = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
+    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
+      return res.status(403).json({
+        success: false,
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+      });
+    }
+
     const prev = enquiry.approvalStatus;
     enquiry.approvalStatus = APPROVAL_STATUSES.PENDING_APPROVAL;
     if (!enquiry.expectedProjectValue && enquiry.commercialPricing?.totalAmount) {
@@ -957,6 +1160,14 @@ export const approveWorkflowAsAdmin = async (req, res, next) => {
     const enquiry = await Enquiry.findById(enquiryId).populate('clientId');
     if (!enquiry) {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
+    }
+
+    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
+      return res.status(403).json({
+        success: false,
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+      });
     }
 
     const prev = enquiry.approvalStatus;
@@ -1010,6 +1221,596 @@ export const approveWorkflowAsAdmin = async (req, res, next) => {
       success: true,
       message: `Project ${enquiry.ern} successfully approved by Executive Admin. Cleared for PO Team handover.`,
       enquiry
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const uploadPOMaterialListPdf = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Please select a Material List PDF file to upload.' });
+    }
+
+    const po = await PurchaseOrder.findById(id);
+    if (!po) {
+      return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
+    }
+
+    const wf = await ProjectWorkflow.findOne({ enquiryId: po.enquiryId });
+    if (!wf) {
+      return res.status(404).json({ success: false, message: 'Linked Project Workflow not found.' });
+    }
+
+    if (req.user.role !== USER_ROLES.ADMIN && wf.executionDetails?.materialListSentToExecutionAt) {
+      return res.status(403).json({
+        success: false,
+        message: 'Material List PDF is locked because it has already been sent to Execution Department.'
+      });
+    }
+
+    const cloudRes = await uploadImageToCloudinary(
+      req.file.path,
+      req.file.filename,
+      'skypower_erp/material_lists',
+      req.file.mimetype
+    );
+
+    wf.executionDetails = {
+      ...(wf.executionDetails?.toObject ? wf.executionDetails.toObject() : wf.executionDetails || {}),
+      materialListPdfUrl: cloudRes.url,
+      materialListPdfName: req.file.originalname,
+      materialListUploadedAt: new Date(),
+      materialListUploadedByName: req.user.name
+    };
+    await wf.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Material List PDF uploaded as draft. Click "Send Material List to Execution Dept" when ready.',
+      materialListPdfUrl: cloudRes.url,
+      materialListPdfName: req.file.originalname
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const sendPOMaterialListToExecution = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { remarks } = req.body;
+
+    const po = await PurchaseOrder.findById(id);
+    if (!po) {
+      return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
+    }
+
+    const wf = await ProjectWorkflow.findOne({ enquiryId: po.enquiryId });
+    if (!wf) {
+      return res.status(404).json({ success: false, message: 'Linked Project Workflow not found.' });
+    }
+
+    if (!wf.executionDetails?.materialListPdfUrl) {
+      return res.status(400).json({ success: false, message: 'Please upload a Material List PDF before sending.' });
+    }
+
+    const note = (remarks || '').trim() || `Material List PDF (${wf.executionDetails.materialListPdfName || 'MaterialList.pdf'}) sent to Execution Department.`;
+
+    wf.executionDetails = {
+      ...(wf.executionDetails?.toObject ? wf.executionDetails.toObject() : wf.executionDetails || {}),
+      materialListSentToExecutionAt: new Date(),
+      materialListSentToExecutionByName: req.user.name,
+      materialListRemarks: note
+    };
+    await wf.save();
+
+    await WorkflowHistory.create({
+      workflowId: wf._id,
+      enquiryId: wf.enquiryId,
+      projectTrackingId: wf.projectTrackingId,
+      departmentCode: 'PO_TEAM',
+      departmentName: 'Purchase Order (PO) Team',
+      action: 'Material List PDF Sent to Execution',
+      actionBy: req.user._id,
+      actionByName: req.user.name,
+      actionByRole: req.user.role,
+      previousStatus: wf.overallStatus,
+      newStatus: wf.overallStatus,
+      remarks: note
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Material List PDF sent to Execution Department!',
+      workflow: wf
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * PO Team: Check Today's Live Inventory Prices for a PO's products
+ */
+export const checkPOInventoryPrices = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const po = await PurchaseOrder.findById(id);
+    if (!po) {
+      return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
+    }
+
+    const [enquiry, latestQuot, inventoryItems] = await Promise.all([
+      Enquiry.findById(po.enquiryId),
+      Quotation.findOne({ enquiryId: po.enquiryId }).sort({ createdAt: -1 }),
+      InventoryItem.find({}).select('itemCode itemName category specification unitCost currentStock uom').sort({ itemCode: 1 })
+    ]);
+
+    const matchInventoryItem = (prod) => {
+      const pName = (prod.productName || '').toLowerCase();
+      const kv = (prod.kilovolt || '').toLowerCase().replace(/\s+/g, '');
+      const amp = (prod.ampere || '').toLowerCase().replace(/\s+/g, '');
+      const ka = (prod.kiloampere || '').toLowerCase().replace(/\s+/g, '');
+      const usage = (prod.usage || '').toLowerCase();
+
+      let best = null;
+      let bestScore = 0;
+
+      for (const inv of inventoryItems) {
+        const hay = `${inv.itemName || ''} ${inv.specification || ''} ${inv.category || ''}`.toLowerCase();
+        const hayNoSpace = hay.replace(/\s+/g, '');
+        let score = 0;
+
+        if (pName && hay.includes(pName.split(' ')[0])) score += 2;
+        if (kv && hayNoSpace.includes(kv)) score += 3;
+        if (amp && hayNoSpace.includes(amp)) score += 2;
+        if (ka && hayNoSpace.includes(ka)) score += 1;
+        if (usage && hay.includes(usage)) score += 2;
+
+        if (score > bestScore) {
+          bestScore = score;
+          best = inv;
+        }
+      }
+      return bestScore >= 3 ? best : null;
+    };
+
+    const latestRev = enquiry?.offeringRevisions?.length
+      ? enquiry.offeringRevisions[enquiry.offeringRevisions.length - 1]
+      : null;
+    const totalQty = (po.products || []).reduce((s, p) => s + (Number(p.quantity) || 1), 0) || 1;
+    const fallbackTotal = Number(
+      latestQuot?.subTotal ||
+      enquiry?.commercialPricing?.subTotal ||
+      enquiry?.commercialPricing?.totalAmount ||
+      enquiry?.expectedProjectValue ||
+      po.finalApprovedAmount ||
+      0
+    );
+
+    const existingVerified = po.poVerifiedItems || [];
+    const items = (po.products || []).map((prod, idx) => {
+      const enqProd = enquiry?.products?.[idx];
+      const revProd = latestRev?.products?.[idx];
+      const quotProd = latestQuot?.productPricing?.[idx];
+      const approxUnitPrice = Number(
+        quotProd?.unitPrice ||
+        enqProd?.basicPrice ||
+        enqProd?.estimatedUnitValue ||
+        revProd?.basicPrice ||
+        (fallbackTotal > 0 ? Math.round(fallbackTotal / totalQty) : 0)
+      );
+      const matched = matchInventoryItem(prod);
+      const prev = existingVerified[idx];
+      const currentInventoryPrice = matched
+        ? Number(matched.unitCost || 0)
+        : Number(prev?.currentInventoryPrice ?? approxUnitPrice);
+      const qty = Number(prod.quantity || 1);
+
+      return {
+        productName: prod.productName || 'VCB Switchboard',
+        kilovolt: prod.kilovolt || '11 kV',
+        ampere: prod.ampere || '630 A',
+        kiloampere: prod.kiloampere || '26.3 kA',
+        quantity: qty,
+        approxUnitPrice,
+        inventoryItemCode: matched?.itemCode || prev?.inventoryItemCode || '',
+        inventoryItemName: matched?.itemName || prev?.inventoryItemName || '',
+        currentStock: matched?.currentStock ?? null,
+        currentInventoryPrice,
+        lineTotal: qty * currentInventoryPrice,
+        remarks: prev?.remarks || ''
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      poId: po.poId,
+      ern: po.ern,
+      jobId: po.jobId || enquiry?.jobId || '',
+      salesApproxTotal: po.finalApprovedAmount || latestQuot?.finalQuotationValue || enquiry?.commercialPricing?.totalAmount || enquiry?.expectedProjectValue || 0,
+      items,
+      inventoryCatalog: inventoryItems
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * PO Team: Send Today's Checked Current Inventory Price to Admin
+ */
+export const sendPOCurrentPriceToAdmin = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { items = [], remarks = '', gstPercent = 18 } = req.body;
+
+    const po = await PurchaseOrder.findById(id);
+    if (!po) {
+      return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: 'At least one verified product price item is required.' });
+    }
+
+    let subTotal = 0;
+    const verifiedItems = items.map((it) => {
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      const currentPrice = Math.max(0, Number(it.currentInventoryPrice) || 0);
+      const lineTotal = qty * currentPrice;
+      subTotal += lineTotal;
+      return {
+        productName: it.productName || 'VCB Switchboard',
+        kilovolt: it.kilovolt || '',
+        ampere: it.ampere || '',
+        kiloampere: it.kiloampere || '',
+        quantity: qty,
+        inventoryItemCode: it.inventoryItemCode || '',
+        inventoryItemName: it.inventoryItemName || '',
+        approxUnitPrice: Math.max(0, Number(it.approxUnitPrice) || 0),
+        currentInventoryPrice: currentPrice,
+        lineTotal,
+        remarks: it.remarks || ''
+      };
+    });
+
+    const gstAmount = Math.round(subTotal * ((Number(gstPercent) || 18) / 100));
+    const totalAmount = Math.round(subTotal + gstAmount);
+    const note = (remarks || '').trim() || `Today's inventory price verified by PO Team (₹${totalAmount.toLocaleString('en-IN')}) and sent to Admin for Quotation generation.`;
+
+    po.poVerifiedItems = verifiedItems;
+    po.poVerifiedSubTotal = subTotal;
+    po.poVerifiedGstAmount = gstAmount;
+    po.poVerifiedTotalAmount = totalAmount;
+    po.poPriceRemarks = note;
+    po.poPricingStatus = 'Sent to Admin';
+    po.poPriceSentToAdminAt = new Date();
+    po.poPriceSentToAdminBy = req.user._id;
+    po.poPriceSentToAdminByName = req.user.name;
+
+    po.timeline.push({
+      status: po.status,
+      notes: note,
+      updatedBy: req.user._id,
+      updatedAt: new Date()
+    });
+    await po.save();
+
+    const wf = await ProjectWorkflow.findOne({ enquiryId: po.enquiryId });
+    if (wf) {
+      await WorkflowHistory.create({
+        workflowId: wf._id,
+        enquiryId: wf.enquiryId,
+        projectTrackingId: wf.projectTrackingId,
+        departmentCode: 'PO_TEAM',
+        departmentName: 'Purchase Order (PO) Team',
+        action: 'Current Inventory Price Sent to Admin',
+        actionBy: req.user._id,
+        actionByName: req.user.name,
+        actionByRole: req.user.role,
+        previousStatus: wf.overallStatus,
+        newStatus: wf.overallStatus,
+        remarks: note
+      });
+    }
+
+    await logActivity({
+      userId: req.user._id,
+      userRole: req.user.role,
+      action: 'PO_CURRENT_PRICE_SENT_TO_ADMIN',
+      entityType: 'PurchaseOrder',
+      entityId: po._id,
+      ern: po.ern,
+      details: { poId: po.poId, jobId: po.jobId, totalAmount, subTotal },
+      req
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Current inventory price (₹${totalAmount.toLocaleString('en-IN')}) sent to Admin for new quotation generation.`,
+      po
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Admin: Generate New Quotation to Sales from PO Team's Current Inventory Price
+ */
+export const generateAdminQuotationFromPO = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { validityDays = 15, remarks = '' } = req.body;
+
+    const po = await PurchaseOrder.findById(id);
+    if (!po) {
+      return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
+    }
+
+    const enquiry = await Enquiry.findById(po.enquiryId).populate('clientId');
+    if (!enquiry) {
+      return res.status(404).json({ success: false, message: 'Linked Enquiry not found.' });
+    }
+
+    const clientId = enquiry.clientId?._id || enquiry.clientId;
+    const settings = await SystemSetting.findOne({ key: 'master_config' });
+
+    const sourceItems = (po.poVerifiedItems && po.poVerifiedItems.length > 0)
+      ? po.poVerifiedItems
+      : (po.products || []).map((p, idx) => ({
+          productName: p.productName,
+          kilovolt: p.kilovolt,
+          ampere: p.ampere,
+          kiloampere: p.kiloampere,
+          quantity: p.quantity || 1,
+          currentInventoryPrice: Number(enquiry.products?.[idx]?.basicPrice || enquiry.products?.[idx]?.estimatedUnitValue || 0)
+        }));
+
+    let subTotal = 0;
+    const productPricing = sourceItems.map((it) => {
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      const unitPrice = Math.max(0, Number(it.currentInventoryPrice) || 0);
+      const netAmount = qty * unitPrice;
+      subTotal += netAmount;
+      return {
+        productName: it.productName || 'VCB Switchboard',
+        productDescription: `${it.kilovolt || '11 kV'}, ${it.ampere || '630 A'}, ${it.kiloampere || '26.3 kA'} ${it.productName || 'Switchboard'}`,
+        voltageRating: it.kilovolt || '11 kV',
+        currentRating: it.ampere || '630 A',
+        breakingCapacity: it.kiloampere || '26.3 kA',
+        equipmentConfiguration: 'Indoor',
+        quantity: qty,
+        unit: 'Nos',
+        unitPrice,
+        discountPercent: 0,
+        taxRatePercent: 18,
+        netAmount
+      };
+    });
+
+    const taxRatePercent = 18;
+    const taxTotal = Math.round(subTotal * (taxRatePercent / 100));
+    const finalQuotationValue = Math.round(subTotal + taxTotal);
+
+    const baseQuotationNumber = await generateNextQuotationNumber();
+    const existingCount = await Quotation.countDocuments({ quotationNumber: baseQuotationNumber });
+    const version = existingCount + 1;
+    const formattedQuotationNumber = `${baseQuotationNumber}-V${version}`;
+
+    const quotationDate = new Date();
+    const validityDate = new Date();
+    validityDate.setDate(quotationDate.getDate() + Number(validityDays || 15));
+
+    const quotation = new Quotation({
+      quotationNumber: baseQuotationNumber,
+      version,
+      formattedQuotationNumber,
+      enquiryId: enquiry._id,
+      ern: enquiry.ern,
+      clientId,
+      quotationDate,
+      validityDate,
+      productPricing,
+      subTotal,
+      discountTotal: 0,
+      taxRatePercent,
+      taxTotal,
+      freightAndInsurance: 0,
+      finalQuotationValue,
+      commercialTerms: enquiry.commercialPricing?.priceBasis || 'Ex-Works: Salem, Tamil Nadu',
+      paymentTerms: '50% as advance along with Purchase Order and balance 50% against Proforma Invoice prior to dispatch.',
+      deliveryTerms: 'Within 4 weeks from the date of approved drawing.',
+      warrantyTerms: '18 months from dispatch or 12 months from commissioning, whichever is earlier.',
+      status: QUOTATION_STATUSES.ISSUED,
+      revisionRemarks: (remarks || '').trim() || `Generated by Admin from PO Team verified current inventory price (${po.poId}).`,
+      createdBy: req.user._id
+    });
+
+    try {
+      const clientDoc = enquiry.clientId?._id ? enquiry.clientId : await Client.findById(clientId);
+      const { relativeUrl } = await generateQuotationPDF(quotation, clientDoc, settings?.companyProfile);
+      quotation.pdfFileUrl = relativeUrl;
+    } catch (pdfErr) {
+      console.error('Quotation PDF generation warning:', pdfErr.message);
+    }
+
+    await quotation.save();
+
+    po.poPricingStatus = 'Quotation Generated';
+    po.adminQuotationId = quotation._id;
+    po.adminQuotationNumber = quotation.formattedQuotationNumber;
+    po.adminQuotationGeneratedAt = new Date();
+    po.adminQuotationAmount = finalQuotationValue;
+    po.timeline.push({
+      status: po.status,
+      notes: `Admin generated new Quotation ${quotation.formattedQuotationNumber} (₹${finalQuotationValue.toLocaleString('en-IN')}) for Sales Team.`,
+      updatedBy: req.user._id,
+      updatedAt: new Date()
+    });
+    await po.save();
+
+    enquiry.expectedProjectValue = finalQuotationValue;
+    if (enquiry.commercialPricing) {
+      enquiry.commercialPricing.totalAmount = finalQuotationValue;
+    }
+    await enquiry.save();
+
+    const wf = await ProjectWorkflow.findOne({ enquiryId: po.enquiryId });
+    if (wf) {
+      await WorkflowHistory.create({
+        workflowId: wf._id,
+        enquiryId: wf.enquiryId,
+        projectTrackingId: wf.projectTrackingId,
+        departmentCode: 'SALES',
+        departmentName: 'Sales & Marketing',
+        action: 'Admin Generated New Quotation to Sales',
+        actionBy: req.user._id,
+        actionByName: req.user.name,
+        actionByRole: req.user.role,
+        previousStatus: wf.overallStatus,
+        newStatus: wf.overallStatus,
+        remarks: `New Quotation ${quotation.formattedQuotationNumber} (₹${finalQuotationValue.toLocaleString('en-IN')}) sent to Sales.`
+      });
+    }
+
+    await logActivity({
+      userId: req.user._id,
+      userRole: req.user.role,
+      action: 'ADMIN_GENERATED_QUOTATION_FROM_PO_PRICE',
+      entityType: 'Quotation',
+      entityId: quotation._id,
+      ern: enquiry.ern,
+      details: { poId: po.poId, quotationNumber: quotation.formattedQuotationNumber, finalQuotationValue },
+      req
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `New Quotation ${quotation.formattedQuotationNumber} generated and sent to Sales Team!`,
+      quotation,
+      po
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Sales: Record Client Approval (after sending PDF personally) & Move to Admin
+ */
+export const moveSalesQuotation = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { remarks = '' } = req.body;
+
+    const po = await PurchaseOrder.findById(id);
+    if (!po) {
+      return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
+    }
+
+    if (po.adminQuotationId) {
+      await Quotation.findByIdAndUpdate(po.adminQuotationId, {
+        status: QUOTATION_STATUSES.ACCEPTED
+      });
+    }
+
+    const note = (remarks || '').trim() || `Client approved Quotation ${po.adminQuotationNumber || ''}; Sales (${req.user.name}) submitted to Admin for PO clearance.`;
+
+    po.poPricingStatus = 'Client Approved - Pending Admin';
+    po.clientApprovalRemarks = note;
+    po.clientApprovedAt = new Date();
+    po.clientApprovedByName = req.user.name;
+    po.salesQuotationMovedAt = new Date();
+    po.salesQuotationMovedByName = req.user.name;
+    po.timeline.push({
+      status: po.status,
+      notes: note,
+      updatedBy: req.user._id,
+      updatedAt: new Date()
+    });
+    await po.save();
+
+    const wf = await ProjectWorkflow.findOne({ enquiryId: po.enquiryId });
+    if (wf) {
+      await WorkflowHistory.create({
+        workflowId: wf._id,
+        enquiryId: wf.enquiryId,
+        projectTrackingId: wf.projectTrackingId,
+        departmentCode: 'SALES',
+        departmentName: 'Sales & Marketing',
+        action: 'Client Approved Quotation Sent to Admin',
+        actionBy: req.user._id,
+        actionByName: req.user.name,
+        actionByRole: req.user.role,
+        previousStatus: wf.overallStatus,
+        newStatus: wf.overallStatus,
+        remarks: note
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Client approval recorded for ${po.adminQuotationNumber || po.poId} and sent to Admin!`,
+      po
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Admin: Approve Client-Approved Quotation & Move Back to PO Team
+ */
+export const adminForwardToPO = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { remarks = '' } = req.body;
+
+    const po = await PurchaseOrder.findById(id);
+    if (!po) {
+      return res.status(404).json({ success: false, message: 'Purchase Order not found.' });
+    }
+
+    const note = (remarks || '').trim() || `Admin (${req.user.name}) cleared Client-Approved Quotation ${po.adminQuotationNumber || ''} and moved to PO Team for execution.`;
+
+    po.poPricingStatus = 'Moved to PO Team';
+    po.adminForwardedToPOAt = new Date();
+    po.adminForwardedToPOByName = req.user.name;
+    po.timeline.push({
+      status: po.status,
+      notes: note,
+      updatedBy: req.user._id,
+      updatedAt: new Date()
+    });
+    await po.save();
+
+    const wf = await ProjectWorkflow.findOne({ enquiryId: po.enquiryId });
+    if (wf) {
+      await WorkflowHistory.create({
+        workflowId: wf._id,
+        enquiryId: wf.enquiryId,
+        projectTrackingId: wf.projectTrackingId,
+        departmentCode: 'PO_TEAM',
+        departmentName: 'Purchase Order (PO) Team',
+        action: 'Admin Forwarded Approved Quotation to PO Team',
+        actionBy: req.user._id,
+        actionByName: req.user.name,
+        actionByRole: req.user.role,
+        previousStatus: wf.overallStatus,
+        newStatus: wf.overallStatus,
+        remarks: note
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Approved quotation forwarded to PO Team (${po.poId})!`,
+      po
     });
   } catch (err) {
     next(err);

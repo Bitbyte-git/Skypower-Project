@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useWorkflow } from '../../../context/WorkflowContext';
+import api from '../../../api/client';
 import { Cpu, Plus, Minus, Trash2, Edit2, ArrowRight, ArrowLeft, Check, Layers, AlertCircle, RotateCcw } from 'lucide-react';
 import { getStandardUnitPrice, formatIndianCommas, parseIndianCommas } from '../../../utils/pricingRules';
 
@@ -32,15 +33,78 @@ export const Step3AddProducts = () => {
   const [priceInputStr, setPriceInputStr] = useState(formatIndianCommas(defaultPrice));
   const [editingIndex, setEditingIndex] = useState(null);
   const [error, setError] = useState('');
+  const [inventoryItems, setInventoryItems] = useState([]);
+  const [selectedInvId, setSelectedInvId] = useState('');
 
-  // Auto-calculate unit price when kV, Ampere, or Usage changes
+  // Find matching Inventory product & unitCost for the selected specs
+  const findMatchingInventoryItem = (itemsList, kv, amp, usage, prodName) => {
+    if (!Array.isArray(itemsList) || itemsList.length === 0) return null;
+    const normKv = (kv || '').toLowerCase().replace(/\s+/g, '');
+    const normUsage = (usage || '').toLowerCase();
+    const normName = (prodName || '').toLowerCase();
+
+    if (selectedInvId) {
+      const exact = itemsList.find((it) => it._id === selectedInvId);
+      if (exact && Number(exact.unitCost) > 0) return exact;
+    }
+
+    return (
+      itemsList.find((it) => {
+        if (!Number(it.unitCost)) return false;
+        const hay = `${it.itemName || ''} ${it.specification || ''}`.toLowerCase();
+        const hayNoSpace = hay.replace(/\s+/g, '');
+        const kvMatch = normKv ? hayNoSpace.includes(normKv) : true;
+        const usageMatch = normUsage ? hay.includes(normUsage) : true;
+        const typeMatch = normName.includes('vcb') ? hay.includes('vcb') : true;
+        return kvMatch && usageMatch && typeMatch;
+      }) ||
+      itemsList.find((it) => {
+        if (!Number(it.unitCost)) return false;
+        const hay = `${it.itemName || ''} ${it.specification || ''}`.toLowerCase();
+        const hayNoSpace = hay.replace(/\s+/g, '');
+        return normKv && hayNoSpace.includes(normKv) && (normName.includes('vcb') ? hay.includes('vcb') : true);
+      }) ||
+      null
+    );
+  };
+
+  const resolveLiveRate = (kv, amp, usage, prodName, itemsList = inventoryItems) => {
+    const matched = findMatchingInventoryItem(itemsList, kv, amp, usage, prodName);
+    if (matched && Number(matched.unitCost) > 0) {
+      return { price: Number(matched.unitCost), matchedItem: matched };
+    }
+    return { price: getStandardUnitPrice(kv, amp, usage), matchedItem: null };
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    api.get('/inventory/items')
+      .then((res) => {
+        if (!mounted) return;
+        const list = res?.items || [];
+        setInventoryItems(list);
+        if (products.length === 0 && editingIndex === null) {
+          const { price } = resolveLiveRate(defaultKv, defaultAmp, defaultUsage, 'VCB Switchboard', list);
+          setCurrentProduct((prev) => ({ ...prev, basicPrice: price }));
+          setPriceInputStr(formatIndianCommas(price));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Auto-calculate unit price when kV, Ampere, or Usage changes (uses live Inventory unitCost first)
   const handleCategoryChange = (field, value) => {
+    setSelectedInvId('');
     const nextProd = { ...currentProduct, [field]: value };
     const kv = field === 'kilovolt' ? value : nextProd.kilovolt;
     const amp = field === 'ampere' ? value : nextProd.ampere;
     const usage = field === 'usage' ? value : nextProd.usage;
+    const prodName = nextProd.productName === 'Custom' ? nextProd.customProductName : nextProd.productName;
 
-    const dynamicRate = getStandardUnitPrice(kv, amp, usage);
+    const { price: dynamicRate } = resolveLiveRate(kv, amp, usage, prodName);
     nextProd.basicPrice = dynamicRate;
 
     setCurrentProduct(nextProd);
@@ -59,9 +123,10 @@ export const Step3AddProducts = () => {
     }
   };
 
-  // Reset to the exact standard rate for current category
+  // Reset to the exact Inventory / standard rate for current category
   const handleResetToStandardRate = () => {
-    const stdRate = getStandardUnitPrice(currentProduct.kilovolt, currentProduct.ampere, currentProduct.usage);
+    const prodName = currentProduct.productName === 'Custom' ? currentProduct.customProductName : currentProduct.productName;
+    const { price: stdRate } = resolveLiveRate(currentProduct.kilovolt, currentProduct.ampere, currentProduct.usage, prodName);
     setCurrentProduct((prev) => ({ ...prev, basicPrice: stdRate }));
     setPriceInputStr(formatIndianCommas(stdRate));
   };
@@ -130,8 +195,9 @@ export const Step3AddProducts = () => {
       setProducts([...products, newProductObj]);
     }
 
-    // Reset form to defaults starting from ₹ 50,000
-    const resetPrice = getStandardUnitPrice(defaultKv, defaultAmp, defaultUsage);
+    // Reset form to live Inventory rate (or standard rate fallback)
+    setSelectedInvId('');
+    const { price: resetPrice } = resolveLiveRate(defaultKv, defaultAmp, defaultUsage, 'VCB Switchboard');
     setCurrentProduct({
       productName: 'VCB Switchboard',
       customProductName: '',
@@ -469,40 +535,51 @@ export const Step3AddProducts = () => {
                 </div>
               </div>
 
-              {/* 9. Unit Basic Price (₹) with Category Standard & Indian Commas */}
+              {/* 9. Unit Basic Price (₹) with Live Inventory Rate & Indian Commas */}
+              {(() => {
+                const prodName = currentProduct.productName === 'Custom' ? currentProduct.customProductName : currentProduct.productName;
+                const { price: liveRate, matchedItem } = resolveLiveRate(
+                  currentProduct.kilovolt,
+                  currentProduct.ampere,
+                  currentProduct.usage,
+                  prodName
+                );
+                return (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1">
                   <label className="block text-xs font-bold text-slate-700">
                     Unit Basic Price (₹) <span className="text-rose-500">*</span>
                   </label>
-                  <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Std: ₹ {formatIndianCommas(getStandardUnitPrice(currentProduct.kilovolt, currentProduct.ampere, currentProduct.usage))}
+                  <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 whitespace-nowrap">
+                    {matchedItem ? `Inv: ` : 'Std: '}₹ {formatIndianCommas(liveRate)}
                   </span>
                 </div>
                 <div className="relative flex items-center">
                   <span className="absolute left-2.5 text-slate-500 font-bold text-xs">₹</span>
                   <input
                     type="text"
-                    placeholder="e.g. 50,000"
+                    placeholder="e.g. 2,45,000"
                     value={priceInputStr}
                     onChange={handlePriceInputChange}
                     className="w-full pl-6 pr-2 py-2 text-xs font-mono font-bold rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                   />
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
-                  <span>Formatted with commas</span>
-                  {currentProduct.basicPrice !== getStandardUnitPrice(currentProduct.kilovolt, currentProduct.ampere, currentProduct.usage) && (
+                  <span>{matchedItem ? 'Synced from Inventory' : 'Formatted with commas'}</span>
+                  {currentProduct.basicPrice !== liveRate && (
                     <button
                       type="button"
                       onClick={handleResetToStandardRate}
                       className="text-[#EE6F2D] hover:underline font-bold flex items-center space-x-1 cursor-pointer"
                     >
                       <RotateCcw className="w-2.5 h-2.5" />
-                      <span>Reset to Std</span>
+                      <span>Reset to {matchedItem ? 'Inv' : 'Std'}</span>
                     </button>
                   )}
                 </div>
               </div>
+                );
+              })()}
             </div>
 
             {/* Add Button */}
@@ -512,7 +589,8 @@ export const Step3AddProducts = () => {
                   type="button"
                   onClick={() => {
                     setEditingIndex(null);
-                    const resetRate = getStandardUnitPrice(defaultKv, defaultAmp, defaultUsage);
+                    setSelectedInvId('');
+                    const { price: resetRate } = resolveLiveRate(defaultKv, defaultAmp, defaultUsage, 'VCB Switchboard');
                     setCurrentProduct({
                       productName: 'VCB Switchboard',
                       customProductName: '',

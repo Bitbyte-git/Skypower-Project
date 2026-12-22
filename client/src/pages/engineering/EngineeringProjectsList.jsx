@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api/client';
 import {
   FolderGit2,
@@ -22,10 +22,11 @@ import {
 
 export const EngineeringProjectsList = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
 
   // Modal State for Project Creation
@@ -247,7 +248,6 @@ export const EngineeringProjectsList = () => {
               <tr className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
                 <th className="py-3 px-4">Project Number</th>
                 <th className="py-3 px-4">Sales Order No</th>
-                <th className="py-3 px-4">Customer &amp; End User</th>
                 <th className="py-3 px-4">Project Name</th>
                 <th className="py-3 px-4">Assigned Engineer</th>
                 <th className="py-3 px-4">Drawing Progress</th>
@@ -260,14 +260,14 @@ export const EngineeringProjectsList = () => {
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                     Loading engineering projects...
                   </td>
                 </tr>
               ) : projects.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-14 text-center text-slate-400">
+                  <td colSpan={9} className="py-14 text-center text-slate-400">
                     <div className="max-w-md mx-auto space-y-2">
                       <FolderGit2 className="w-10 h-10 text-slate-300 mx-auto" />
                       <p className="font-semibold text-slate-700">No engineering projects found matching your criteria.</p>
@@ -301,14 +301,6 @@ export const EngineeringProjectsList = () => {
                       </td>
                       <td className="py-3.5 px-4 font-mono text-slate-700 font-semibold">
                         {p.orderNumber}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-700 truncate max-w-[170px]">
-                          Confidential Client
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-mono">
-                          Protected
-                        </div>
                       </td>
                       <td className="py-3.5 px-4 font-medium text-slate-800 max-w-[180px] truncate">
                         {p.projectName}

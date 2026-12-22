@@ -154,7 +154,7 @@ export const Step5OfferingManagement = () => {
             ...p,
             id: p.id || `rev-prod-${idx}`,
             basicPrice: bp,
-            discountType: p.discountType || 'amount',
+            discountType: p.discountType || 'percent',
             discountValue: p.discountValue !== undefined && p.discountValue !== null ? p.discountValue : '',
             quantity: qty,
             totalBasicPrice: bp * qty
@@ -204,13 +204,13 @@ export const Step5OfferingManagement = () => {
     });
   };
 
-  const handleToggleRevProductDiscountType = (idx) => {
+  const handleChangeRevProductDiscountType = (idx, nextType) => {
     setRevisedProducts((prev) => {
       const updated = [...prev];
-      const curr = updated[idx].discountType || 'amount';
+      const curr = updated[idx].discountType || 'percent';
       updated[idx] = {
         ...updated[idx],
-        discountType: curr === 'amount' ? 'percent' : 'amount'
+        discountType: nextType || (curr === 'percent' ? 'amount' : 'percent')
       };
       return updated;
     });
@@ -257,7 +257,7 @@ export const Step5OfferingManagement = () => {
       id: `rev-add-${Date.now()}`,
       productDescription: desc,
       basicPrice: bp,
-      discountType: 'amount',
+      discountType: 'percent',
       discountValue: '',
       quantity: qty,
       totalBasicPrice: bp * qty
@@ -278,7 +278,7 @@ export const Step5OfferingManagement = () => {
       const base = Math.max(0, Number(p.basicPrice) || 0);
       const qty = Math.max(1, Number(p.quantity) || 1);
       const dVal = Math.max(0, Number(p.discountValue) || 0);
-      const dType = p.discountType || 'amount';
+      const dType = p.discountType || 'percent';
 
       let effectivePrice = base;
       let unitSavings = 0;
@@ -437,7 +437,7 @@ export const Step5OfferingManagement = () => {
           ...p,
           basicPrice: p.effectivePrice,
           originalBasicPrice: p.basePrice,
-          discountType: p.discountType || 'amount',
+          discountType: p.discountType || 'percent',
           discountValue: Number(p.discountValue) || 0,
           quantity: Number(p.quantity) || 1,
           totalBasicPrice: p.lineTotal
@@ -666,14 +666,16 @@ export const Step5OfferingManagement = () => {
               <span>Offering History (Same Enquiry)</span>
             </div>
 
-            <button
-              type="button"
-              onClick={openRevisionModal}
-              className="text-xs font-bold text-[#EE6F2D] hover:text-[#D95B1B] flex items-center space-x-1 cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>+ Create New Revision</span>
-            </button>
+            {!(!isAdmin && ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'].includes(approvalStatus)) && (
+              <button
+                type="button"
+                onClick={openRevisionModal}
+                className="text-xs font-bold text-[#EE6F2D] hover:text-[#D95B1B] flex items-center space-x-1 cursor-pointer"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>+ Create New Revision</span>
+              </button>
+            )}
           </div>
 
           <div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs">
@@ -748,14 +750,20 @@ export const Step5OfferingManagement = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={openRevisionModal}
-              className="px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
-            >
-              <Edit2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Edit Offering</span>
-            </button>
+            {!isAdmin && ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'].includes(approvalStatus) ? (
+              <span className="px-3.5 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-bold">
+                Locked: Sent to Admin (No edits allowed)
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={openRevisionModal}
+                className="px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
+              >
+                <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                <span>Edit Offering</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -904,7 +912,7 @@ export const Step5OfferingManagement = () => {
                     {/* Product rows list */}
                     <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                       {revisionPreview.evaluatedProducts.map((p, idx) => {
-                        const dType = p.discountType || 'amount';
+                        const dType = p.discountType || 'percent';
                         const isReduced = Number(p.discountValue) > 0;
 
                         return (
@@ -956,35 +964,18 @@ export const Step5OfferingManagement = () => {
                                 </div>
                               </div>
 
-                              {/* Reduce Amount / Percentage */}
+                              {/* Reduce Percentage / Amount Dropdown */}
                               <div className="flex items-center space-x-1.5">
                                 <span className="text-[10px] font-bold text-rose-600">Reduce:</span>
-                                <div className="inline-flex rounded border border-slate-300 overflow-hidden bg-white shadow-2xs">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleRevProductDiscountType(idx)}
-                                    className={`px-1.5 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
-                                      dType === 'amount'
-                                        ? 'bg-rose-600 text-white'
-                                        : 'text-slate-600 hover:bg-slate-100'
-                                    }`}
-                                    title="Reduce by fixed ₹ amount"
-                                  >
-                                    ₹
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleRevProductDiscountType(idx)}
-                                    className={`px-1.5 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
-                                      dType === 'percent'
-                                        ? 'bg-rose-600 text-white'
-                                        : 'text-slate-600 hover:bg-slate-100'
-                                    }`}
-                                    title="Reduce by % percentage"
-                                  >
-                                    %
-                                  </button>
-                                </div>
+                                <select
+                                  value={dType}
+                                  onChange={(e) => handleChangeRevProductDiscountType(idx, e.target.value)}
+                                  className="px-1.5 py-0.5 text-[10px] font-bold rounded border border-rose-300 bg-rose-50 text-rose-700 focus:border-rose-500 focus:outline-hidden cursor-pointer"
+                                  title="Select reduction type (% or ₹)"
+                                >
+                                  <option value="percent">% (Percent)</option>
+                                  <option value="amount">₹ (Rupees)</option>
+                                </select>
                                 <input
                                   type="number"
                                   min="0"
@@ -1278,20 +1269,52 @@ export const Step5OfferingManagement = () => {
           <button
             type="button"
             onClick={prevStep}
-            className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors flex items-center space-x-1.5 cursor-pointer"
+            disabled={!isAdmin && ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'].includes(approvalStatus)}
+            title={!isAdmin && ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'].includes(approvalStatus) ? 'Locked after submission to Admin' : 'Go back to previous step'}
+            className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors flex items-center space-x-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
           </button>
 
-          <button
-            type="button"
-            onClick={nextStep}
-            className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-[#EE6F2D] to-[#D95B1B] hover:from-[#E46220] hover:to-[#C65015] text-white text-sm font-bold shadow-md shadow-orange-500/20 transition-all flex items-center space-x-2 cursor-pointer"
-          >
-            <span>{approvalStatus === 'Approved' ? 'Next: Send to PO Team' : 'Next: View PO Handover Gate'}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+          {approvalStatus === 'Approved' ? (
+            <button
+              type="button"
+              onClick={nextStep}
+              className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-[#EE6F2D] to-[#D95B1B] hover:from-[#E46220] hover:to-[#C65015] text-white text-sm font-bold shadow-md shadow-orange-500/20 transition-all flex items-center space-x-2 cursor-pointer"
+            >
+              <span>Next: Send to PO Team</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : approvalStatus === 'Pending Approval' || approvalStatus === 'Submitted for Approval' || approvalStatus === 'Submitted to Admin' ? (
+            isAdmin ? (
+              <button
+                type="button"
+                onClick={handleQuickAdminApprove}
+                disabled={approvingAdmin}
+                className="px-6 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-md transition-all flex items-center space-x-2 cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{approvingAdmin ? 'Approving...' : 'Approve & Move to PO'}</span>
+              </button>
+            ) : (
+              <div className="px-5 py-2.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center space-x-2">
+                <Clock className="w-4 h-4 text-amber-700" />
+                <span>Sent to Admin — Awaiting Decision</span>
+              </div>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={handleSubmitForApproval}
+              disabled={submittingApproval}
+              className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-[#EE6F2D] to-[#D95B1B] hover:from-[#E46220] hover:to-[#C65015] text-white text-sm font-bold shadow-md shadow-orange-500/20 transition-all flex items-center space-x-2 cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-4 h-4" />
+              <span>{submittingApproval ? 'Submitting to Admin...' : 'Submit to Admin for Approval'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>

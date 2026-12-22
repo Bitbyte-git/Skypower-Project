@@ -209,7 +209,9 @@ export const accountantStockPdfAction = async (req, res, next) => {
     // ACCEPT -> Dispatch to Manufacturing & Production
     let job = await ManufacturingJob.findOne({ projectWorkflowId: workflow._id });
     if (!job) {
-      const jobNumber = await generateJobNumber();
+      const existingJobId = workflow.jobId;
+      const isJobTaken = existingJobId ? await ManufacturingJob.exists({ jobNumber: existingJobId }) : false;
+      const jobNumber = existingJobId && !isJobTaken ? existingJobId : await generateJobNumber();
       job = await ManufacturingJob.create({
         jobNumber,
         projectWorkflowId: workflow._id,

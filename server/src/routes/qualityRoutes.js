@@ -6,7 +6,8 @@ import {
   updateTestCheck,
   addQualityNoteAndReassign,
   resolveQualityNote,
-  releaseToNextTeam
+  releaseToNextTeam,
+  updateSimpleQCStatus
 } from '../controllers/qualityController.js';
 
 const router = Router();
@@ -50,6 +51,12 @@ router.post(
   '/inspections/:id/release',
   requireRoles([USER_ROLES.QUALITY_TESTING, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
   releaseToNextTeam
+);
+
+router.put(
+  '/inspections/:id/simple-status',
+  requireRoles([USER_ROLES.QUALITY_TESTING, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
+  updateSimpleQCStatus
 );
 
 export default router;

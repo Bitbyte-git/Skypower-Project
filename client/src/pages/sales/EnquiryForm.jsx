@@ -472,7 +472,7 @@ export const EnquiryForm = () => {
       // If New Client Mode, register client first
       if (clientMode === 'new') {
         const clientRes = await api.post('/clients', {
-          companyName: newClient.companyName.trim(),
+          companyName: newClient.companyName.trim().toUpperCase(),
           customerType: newClient.customerType,
           contactPerson: newClient.contactPerson.trim(),
           mobile: newClient.mobile.trim(),
@@ -808,9 +808,9 @@ export const EnquiryForm = () => {
                   <input
                     type="text"
                     value={newClient.companyName}
-                    onChange={(e) => setNewClient({ ...newClient, companyName: e.target.value })}
-                    placeholder="e.g. Sivili Engineering Construction"
-                    className={`w-full px-3.5 py-2.5 text-xs border rounded-xl outline-none font-bold text-slate-900 bg-white shadow-2xs ${
+                    onChange={(e) => setNewClient({ ...newClient, companyName: e.target.value.toUpperCase() })}
+                    placeholder="e.g. SIVILI ENGINEERING CONSTRUCTION"
+                    className={`w-full px-3.5 py-2.5 text-xs uppercase border rounded-xl outline-none font-bold text-slate-900 bg-white shadow-2xs ${
                       errors.companyName ? 'border-rose-500 bg-rose-50/20' : 'border-slate-300 focus:border-[#1E5BB8]'
                     }`}
                   />

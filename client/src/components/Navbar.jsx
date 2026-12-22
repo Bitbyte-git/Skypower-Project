@@ -47,77 +47,26 @@ export const Navbar = ({ onToggleSidebar = () => {} }) => {
     return () => clearInterval(timer);
   }, []);
 
-  // Notifications dynamic state
-  const [notifications, setNotifications] = useState([
-    {
-      id: 'enq_1',
-      title: 'Enquiry SP-2026-0008 Submitted',
-      description: 'Project & products submitted for commercial pricing review.',
-      detail: 'Client enquiry SP-2026-0008 was submitted by Sales & Marketing. Product category: 11kV VCB Switchboard. Total pipeline value: ₹ 61,70,000.',
-      time: '12m ago',
-      unread: true,
-      type: 'workflow',
-      ern: 'SP-2026-0008',
-      clientName: 'Tamil Nadu Electricity Board (TNEB)',
-      value: 6170000,
-      link: '/workflow'
-    },
-    {
-      id: 'app_1',
-      title: 'Stage 4 OA Approval Completed',
-      description: 'Engineering drawings cleared for 11kV VCB Switchboard.',
-      detail: 'Department 4 (Drawing / Order Acknowledgement) cleared technical layout and GA drawing specifications with zero remarks.',
-      time: '45m ago',
-      unread: true,
-      type: 'success',
-      ern: 'SP-2026-0005',
-      clientName: 'L&T Heavy Engineering',
-      value: 2850000,
-      link: '/reports'
-    },
-    {
-      id: 'po_1',
-      title: 'PO Gate Action Pending',
-      description: 'Commercial terms sign-off required for Salem Works order.',
-      detail: 'Purchase Order Team review required for freight delivery basis (FOR Salem) and 18% GST tax regime clearance.',
-      time: '2h ago',
-      unread: true,
-      type: 'warning',
-      ern: 'SP-2026-0007',
-      clientName: 'SIPCOT Industrial Estate Substation',
-      value: 4900000,
-      link: '/po-tracking'
-    },
-    {
-      id: 'mat_1',
-      title: 'Material Inventory Threshold',
-      description: 'Vacuum Interrupter Bottles stock at reorder level.',
-      detail: 'Component SKU VCB-BTL-11KV dropped below safety buffer count of 5 units. Reorder requisition generated for purchase approval.',
-      time: '5h ago',
-      unread: false,
-      type: 'alert',
-      ern: 'INV-2026-042',
-      clientName: 'Internal Salem Works Store',
-      value: 850000,
-      link: '/dashboard'
-    }
-  ]);
+  // Notifications dynamic state (loaded per-role from backend)
+  const [notifications, setNotifications] = useState([]);
 
   // Fetch real database notifications from backend
   const fetchDynamicNotifications = async () => {
     try {
       const res = await api.get('/dashboard/notifications');
-      if (res && res.success && Array.isArray(res.notifications) && res.notifications.length > 0) {
+      if (res && res.success && Array.isArray(res.notifications)) {
         setNotifications(res.notifications);
       }
     } catch {
-      // Keep initial realistic dynamic notifications on fallback
+      setNotifications([]);
     }
   };
 
   useEffect(() => {
-    fetchDynamicNotifications();
-  }, []);
+    if (user?._id || user?.role) {
+      fetchDynamicNotifications();
+    }
+  }, [user?._id, user?.role]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -259,7 +208,11 @@ export const Navbar = ({ onToggleSidebar = () => {} }) => {
           <div className="relative">
             <button
               type="button"
-              onClick={() => setActiveDropdown(activeDropdown === 'notifications' ? null : 'notifications')}
+              onClick={() => {
+                const next = activeDropdown === 'notifications' ? null : 'notifications';
+                setActiveDropdown(next);
+                if (next === 'notifications') fetchDynamicNotifications();
+              }}
               className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer relative ${
                 activeDropdown === 'notifications'
                   ? 'bg-[#EAF5FF] text-[#0878C9] ring-2 ring-[#0878C9]/20'
@@ -345,38 +298,79 @@ export const Navbar = ({ onToggleSidebar = () => {} }) => {
                       No notifications in this filter
                     </div>
                   ) : (
-                    displayedNotifications.map((item) => (
+                    displayedNotifications.map((item) => {
+                      const t = `${item.title || ''} ${item.status || ''}`.toLowerCase();
+                      const isCompletedNotif =
+                        item.status === 'Completed' ||
+                        t.includes('fully completed') ||
+                        t.includes('passed') ||
+                        t.includes('approved') ||
+                        t.includes('accepted');
+                      const isAlertNotif =
+                        t.includes('reject') ||
+                        t.includes('revision') ||
+                        t.includes('returned');
+                      const moduleLabel =
+                        t.includes('qc') ? 'QC Dept'
+                        : t.includes('assembly') ? 'Assembly'
+                        : t.includes('drawing') ? 'Drawing'
+                        : t.includes('installation') ? 'Installation'
+                        : t.includes('material list') || t.includes('po ') ? 'PO Team'
+                        : t.includes('sales') ? 'Sales'
+                        : t.includes('execution') ? 'Execution'
+                        : `Stage ${item.deptSeq || 1}`;
+                      const borderTone = isCompletedNotif
+                        ? 'border-l-4 border-l-emerald-500'
+                        : isAlertNotif
+                        ? 'border-l-4 border-l-rose-500'
+                        : 'border-l-4 border-l-amber-500';
+                      const statusPill = isCompletedNotif
+                        ? { text: 'Completed', cls: 'bg-emerald-600 text-white' }
+                        : isAlertNotif
+                        ? { text: 'Action / Revision', cls: 'bg-rose-600 text-white' }
+                        : { text: 'Work Going', cls: 'bg-amber-400 text-slate-950' };
+
+                      return (
                       <button
                         type="button"
                         key={item.id}
                         onClick={(e) => handleNotificationClick(item, e)}
-                        className={`w-full text-left p-3.5 flex items-start space-x-3 cursor-pointer transition-all duration-150 group ${
+                        className={`w-full text-left p-3.5 flex items-start space-x-2.5 cursor-pointer transition-all duration-150 group ${borderTone} ${
                           item.unread
                             ? 'bg-[#F2F7FD]/90 hover:bg-[#EAF5FF]'
                             : 'hover:bg-slate-50'
                         }`}
                       >
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${
-                            item.unread ? 'bg-[#FF7A18] ring-2 ring-orange-200' : 'bg-slate-300'
-                          }`}
-                        />
-                        <div className="flex-1 min-w-0 pr-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <h4 className="text-xs font-bold text-[#102B50] group-hover:text-[#0878C9] transition-colors truncate">
-                              {item.title}
-                            </h4>
+                        <div className="flex-1 min-w-0 pr-1 space-y-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${statusPill.cls}`}>
+                                {statusPill.text}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[9px] font-bold">
+                                {moduleLabel}
+                              </span>
+                              {item.jobId && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono text-[9px] font-black">
+                                  {item.jobId}
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-slate-400 shrink-0 font-mono font-medium">
                               {item.time}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 leading-relaxed">
+                          <h4 className="text-xs font-bold text-[#102B50] group-hover:text-[#0878C9] transition-colors truncate">
+                            {item.title}
+                          </h4>
+                          <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
                             {item.description}
                           </p>
                         </div>
                         <Eye className="w-4 h-4 text-slate-400 group-hover:text-[#0878C9] opacity-40 group-hover:opacity-100 transition-opacity shrink-0 mt-1" />
                       </button>
-                    ))
+                      );
+                    })
                   )}
                 </div>
 
@@ -686,6 +680,16 @@ export const Navbar = ({ onToggleSidebar = () => {} }) => {
               {(selectedNotification.ern || selectedNotification.clientName) && (
                 <div className="p-3 rounded-xl bg-[#F8FBFF] border border-[#DFEAF6] flex items-center justify-between">
                   <div>
+                    {selectedNotification.jobId && (
+                      <div className="mb-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Job ID
+                        </span>
+                        <span className="inline-block font-mono font-black text-xs px-2.5 py-0.5 rounded-md bg-indigo-600 text-white">
+                          {selectedNotification.jobId}
+                        </span>
+                      </div>
+                    )}
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                       Enquiry ERN
                     </span>
@@ -740,7 +744,11 @@ export const Navbar = ({ onToggleSidebar = () => {} }) => {
                 type="button"
                 onClick={() => {
                   let targetLink = selectedNotification.link;
-                  if (!targetLink || targetLink === '/workflow') {
+                  if (user?.role === 'SALES') {
+                    if (!targetLink || targetLink === '/workflow' || targetLink.startsWith('/departments/workflow')) {
+                      targetLink = '/orders/tracking';
+                    }
+                  } else if (!targetLink || targetLink === '/workflow') {
                     if (selectedNotification.type === 'approval' || selectedNotification.id?.startsWith('wf_') || selectedNotification.deptSeq) {
                       const seq = selectedNotification.deptSeq || (user?.role === 'PO_TEAM' ? 2 : 1);
                       targetLink = `/departments/workflow?dept=${seq}`;

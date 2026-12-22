@@ -23,6 +23,7 @@ const clientSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Client / Company Name is required'],
       trim: true,
+      uppercase: true,
       maxlength: 200,
       unique: true
     },
@@ -66,6 +67,12 @@ const clientSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Customer Type is required'],
       trim: true
+    },
+    projectPriority: {
+      type: Number,
+      min: [0, 'Project priority cannot be less than 0%'],
+      max: [100, 'Project priority cannot exceed 100%'],
+      default: 100
     },
     billingAddress: {
       street: { type: String, trim: true },

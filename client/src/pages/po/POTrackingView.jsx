@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import api from '../../api/client';
+import { useNavigate, Link } from 'react-router-dom';
+import api, { getFileUrl } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import {
   ShieldAlert,
@@ -17,10 +17,14 @@ import {
   Filter,
   CreditCard,
   ArrowRight,
-  XCircle
+  XCircle,
+  Upload,
+  Send,
+  FileText,
+  IndianRupee
 } from 'lucide-react';
 
-export const POTrackingView = () => {
+export const POTrackingView = ({ viewMode = 'overview' }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isPOTeam = user?.role === 'PO_TEAM';
@@ -36,8 +40,92 @@ export const POTrackingView = () => {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [newStatus, setNewStatus] = useState('');
   const [statusNotes, setStatusNotes] = useState('');
+  const [uploadingMatId, setUploadingMatId] = useState(null);
+  const [sendingMatId, setSendingMatId] = useState(null);
+  const [matRemarksMap, setMatRemarksMap] = useState({});
+  const [handoffTab, setHandoffTab] = useState('PENDING');
+  const [priceModalPO, setPriceModalPO] = useState(null);
+  const [priceLoading, setPriceLoading] = useState(false);
+  const [priceItems, setPriceItems] = useState([]);
+  const [inventoryCatalog, setInventoryCatalog] = useState([]);
+  const [salesApproxTotal, setSalesApproxTotal] = useState(0);
+  const [priceRemarks, setPriceRemarks] = useState('');
+  const [sendingPrice, setSendingPrice] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  const openPriceCheckModal = async (po) => {
+    setPriceModalPO(po);
+    setPriceLoading(true);
+    setError('');
+    setPriceRemarks(po.poPriceRemarks || '');
+    try {
+      const res = await api.get(`/workflow/po-tracking/${po._id}/check-inventory-prices`);
+      if (res.success) {
+        setPriceItems(res.items || []);
+        setInventoryCatalog(res.inventoryCatalog || []);
+        setSalesApproxTotal(res.salesApproxTotal || 0);
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to fetch live inventory prices.');
+    } finally {
+      setPriceLoading(false);
+    }
+  };
+
+  const handleInventoryMatchChange = (idx, itemCode) => {
+    const inv = inventoryCatalog.find((c) => c.itemCode === itemCode);
+    setPriceItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        if (!inv) return { ...row, inventoryItemCode: '', inventoryItemName: '' };
+        const price = Number(inv.unitCost || 0);
+        return {
+          ...row,
+          inventoryItemCode: inv.itemCode,
+          inventoryItemName: inv.itemName,
+          currentStock: inv.currentStock,
+          currentInventoryPrice: price,
+          lineTotal: (Number(row.quantity) || 1) * price
+        };
+      })
+    );
+  };
+
+  const handlePriceItemChange = (idx, field, val) => {
+    setPriceItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const updated = { ...row, [field]: val };
+        const qty = Math.max(1, Number(updated.quantity) || 1);
+        const unit = Math.max(0, Number(updated.currentInventoryPrice) || 0);
+        updated.lineTotal = qty * unit;
+        return updated;
+      })
+    );
+  };
+
+  const handleSendCurrentPriceToAdmin = async () => {
+    if (!priceModalPO) return;
+    setSendingPrice(true);
+    setError('');
+    try {
+      const res = await api.post(`/workflow/po-tracking/${priceModalPO._id}/send-current-price`, {
+        items: priceItems,
+        remarks: priceRemarks,
+        gstPercent: 18
+      });
+      if (res.success) {
+        setMessage(res.message || 'Current inventory price sent to Admin!');
+        setPriceModalPO(null);
+        await fetchPOs();
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to send current price to Admin.');
+    } finally {
+      setSendingPrice(false);
+    }
+  };
 
   const fetchPOs = async () => {
     setLoading(true);
@@ -60,6 +148,48 @@ export const POTrackingView = () => {
     fetchPOs();
   }, [search, statusFilter]);
 
+  const handleUploadMaterialList = async (poId, file) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      setError('Please select a valid PDF file (.pdf).');
+      return;
+    }
+    try {
+      setUploadingMatId(poId);
+      setError('');
+      const formData = new FormData();
+      formData.append('materialListPdf', file);
+      const res = await api.post(`/workflow/po-tracking/${poId}/upload-material-list`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (res.success) {
+        setMessage(res.message || 'Material List PDF uploaded as draft.');
+        await fetchPOs();
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to upload Material List PDF.');
+    } finally {
+      setUploadingMatId(null);
+    }
+  };
+
+  const handleSendMaterialListToExecution = async (poId) => {
+    try {
+      setSendingMatId(poId);
+      setError('');
+      const remarks = matRemarksMap[poId] || '';
+      const res = await api.post(`/workflow/po-tracking/${poId}/send-material-list`, { remarks });
+      if (res.success) {
+        setMessage(res.message || 'Material List PDF sent to Execution Department!');
+        await fetchPOs();
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to send Material List PDF.');
+    } finally {
+      setSendingMatId(null);
+    }
+  };
+
   // Quick 1-Click Approval right from table or modal
   const handleQuickApprove = async (po) => {
     setActionLoading(po._id);
@@ -71,7 +201,7 @@ export const POTrackingView = () => {
         notes: 'PO technical specifications, switchgear ratings, and line quantities verified & cleared by PO Team.'
       });
       if (res.success) {
-        setMessage(`Purchase Order ${po.poId} approved! Project successfully advanced to Stage 3: Advance Payment.`);
+        setMessage(`Purchase Order ${po.poId} approved! Project forwarded to Execution Department.`);
         await fetchPOs();
       }
     } catch (err) {
@@ -192,7 +322,7 @@ export const POTrackingView = () => {
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300">
             <CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" />
-            Cleared to Stage 3
+            Forwarded to Execution Dept
           </span>
         );
       case 'Rejected':
@@ -224,23 +354,25 @@ export const POTrackingView = () => {
             </span>
           </div>
           <p className="text-xs text-slate-500 font-medium mt-0.5">
-            Review switchgear technical specifications, verify ratings, and clear orders directly to Stage 3 (Advance Payment).
+            Review switchgear technical specifications, verify ratings, and forward orders directly to Execution Department.
           </p>
         </div>
 
         {/* Header Right Actions */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => navigate('/departments/workflow?dept=3')}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white transition-all shadow-sm cursor-pointer"
-            style={{ background: 'linear-gradient(135deg, #1E5BB8 0%, #0F3B82 100%)' }}
-            title="Navigate to Stage 3: Advance Payment Module"
-          >
-            <CreditCard className="w-3.5 h-3.5 text-amber-300" />
-            <span>Advance Payment Module</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          {!isPOTeam && (
+            <button
+              type="button"
+              onClick={() => navigate('/execution/dashboard')}
+              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white transition-all shadow-sm cursor-pointer"
+              style={{ background: 'linear-gradient(135deg, #1E5BB8 0%, #0F3B82 100%)' }}
+              title="Navigate to Execution Department Module"
+            >
+              <CreditCard className="w-3.5 h-3.5 text-amber-300" />
+              <span>Execution Department</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -356,9 +488,9 @@ export const POTrackingView = () => {
           </div>
           <div className="mt-2 flex items-baseline space-x-2">
             <span className="text-3xl font-black text-slate-900 font-mono">{completedCount}</span>
-            <span className="text-xs text-emerald-700 font-bold">Stage 3 Unlocked</span>
+            <span className="text-xs text-emerald-700 font-bold">Execution Unlocked</span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Forwarded to Advance Payment</p>
+          <p className="text-[11px] text-slate-500 mt-1">Forwarded to Execution Dept</p>
         </button>
 
         {/* Card 4: Returned / Rejected */}
@@ -424,14 +556,239 @@ export const POTrackingView = () => {
                 <span className="text-xs font-semibold text-slate-600">Stage 2 Execution Gate</span>
               </div>
               <p className="text-xs text-slate-700 font-medium mt-1">
-                Verify switchgear ratings (kV, Amp, kA) and click <strong>Accept &amp; Approve</strong> directly on the table below to forward the project to <strong>Stage 3: Advance Payment</strong>.
+                Verify switchgear ratings (kV, Amp, kA) and click <strong>Accept &amp; Approve</strong> directly on the table below to forward the project to <strong>Execution Department</strong>.
               </p>
             </div>
           </div>
         </div>
       )}
 
-      {/* Filter and Search Bar */}
+      {/* Customer-Approved Drawings & Checklist Forwarded by Execution Dept */}
+      {(() => {
+        const allHandoffs = pos.filter((p) => p.sentToPOAfterDrawingAt);
+        const pendingHandoffs = allHandoffs.filter((p) => !p.materialListSentToExecutionAt);
+        const completedHandoffs = allHandoffs.filter((p) => Boolean(p.materialListSentToExecutionAt));
+        const handoffList =
+          viewMode === 'handoffs'
+            ? (handoffTab === 'COMPLETED' ? completedHandoffs : pendingHandoffs)
+            : pendingHandoffs;
+        if (viewMode !== 'handoffs' && handoffList.length === 0) return null;
+        return (
+        <div className="bg-white rounded-2xl border border-emerald-200 shadow-xs p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center space-x-2.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-black text-slate-900">
+                  Execution Handoff: Customer-Approved Drawings &amp; Checklist ({handoffList.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Project details, approved Drawing PDF, and completed 3-item checklist forwarded by Execution Dept
+                </p>
+              </div>
+            </div>
+            {viewMode === 'overview' ? (
+              <Link
+                to="/po/execution-handoffs"
+                className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0"
+              >
+                <span>Open Execution Handoffs</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            ) : (
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setHandoffTab('PENDING')}
+                  className={`px-3 py-1.5 rounded-lg cursor-pointer ${
+                    handoffTab === 'PENDING' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Pending ({pendingHandoffs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHandoffTab('COMPLETED')}
+                  className={`px-3 py-1.5 rounded-lg cursor-pointer ${
+                    handoffTab === 'COMPLETED' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Completed ({completedHandoffs.length})
+                </button>
+              </div>
+            )}
+          </div>
+
+          {handoffList.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              No customer-approved drawings &amp; MFC checklists forwarded by Execution Dept yet.
+            </div>
+          ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {handoffList.map((po) => (
+              <div key={`handoff-${po._id}`} className="p-3.5 rounded-xl bg-emerald-50/40 border border-emerald-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {po.jobId && (
+                      <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono font-black text-[11px]">
+                        {po.jobId}
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono font-bold text-[11px] text-slate-700">
+                      {po.poId}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Sent by {po.sentToPOAfterDrawingByName || 'Execution Dept'}
+                  </span>
+                </div>
+
+                <div className="text-xs font-black text-slate-900">{po.projectTitle}</div>
+
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-bold text-emerald-800">
+                  <span className="px-2 py-0.5 rounded bg-white border border-emerald-300">✓ 1. Customer Approved drawing</span>
+                  <span className="px-2 py-0.5 rounded bg-white border border-emerald-300">✓ 2. Receipt of Project</span>
+                  <span className="px-2 py-0.5 rounded bg-white border border-emerald-300">✓ 3. MFC</span>
+                </div>
+
+                {po.customerAcceptanceNotes && (
+                  <div className="text-[11px] text-slate-700">
+                    Customer Note:{' '}
+                    <span className="px-1.5 py-0.5 rounded bg-amber-200 text-slate-950 font-black border border-amber-400">
+                      {po.customerAcceptanceNotes}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {po.drawingPdfUrl && (
+                    <a
+                      href={getFileUrl(po.drawingPdfUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>View Drawing PDF</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPO(po)}
+                    className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View Project Specs</span>
+                  </button>
+                </div>
+
+                {/* Material List PDF Upload & Send to Execution Dept */}
+                <div className="pt-2.5 border-t border-emerald-200/80 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-black text-slate-800 flex items-center space-x-1.5">
+                      <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Material List PDF (Send to Execution Dept)</span>
+                    </span>
+                    {po.materialListPdfName && (
+                      <span className="text-[11px] font-semibold text-slate-600 truncate max-w-[220px]">
+                        {po.materialListPdfName}
+                      </span>
+                    )}
+                  </div>
+
+                  {po.materialListSentToExecutionAt ? (
+                    <div className="p-2.5 rounded-lg bg-white border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="text-emerald-800 font-bold flex items-center space-x-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Sent to Execution Dept ({po.materialListSentToExecutionByName || 'PO Team'})
+                        </span>
+                      </div>
+                      {po.materialListPdfUrl && (
+                        <a
+                          href={getFileUrl(po.materialListPdfUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>View Material List PDF</span>
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {po.materialListPdfUrl && (
+                          <a
+                            href={getFileUrl(po.materialListPdfUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-bold"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>View Uploaded Material PDF</span>
+                          </a>
+                        )}
+                        <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {uploadingMatId === po._id
+                              ? 'Uploading...'
+                              : po.materialListPdfUrl
+                              ? 'Re-upload Material List PDF'
+                              : 'Upload Material List PDF'}
+                          </span>
+                          <input
+                            type="file"
+                            accept=".pdf,application/pdf"
+                            className="hidden"
+                            disabled={uploadingMatId === po._id}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleUploadMaterialList(po._id, file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {po.materialListPdfUrl && (
+                        <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                          <input
+                            type="text"
+                            value={matRemarksMap[po._id] || ''}
+                            onChange={(e) => setMatRemarksMap((prev) => ({ ...prev, [po._id]: e.target.value }))}
+                            placeholder="Material list notes for Execution Dept (optional)..."
+                            className="flex-1 min-w-0 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={sendingMatId === po._id}
+                            onClick={() => handleSendMaterialListToExecution(po._id)}
+                            className="inline-flex items-center justify-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>{sendingMatId === po._id ? 'Sending...' : 'Send Material List to Execution Dept →'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          )}
+        </div>
+        );
+      })()}
+
+      {/* Filter and Search Bar (Overview Mode) */}
+      {viewMode === 'overview' && (
+      <>
       <div className="p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 bg-white border border-slate-200/90 shadow-xs">
         <div className="relative w-full sm:w-96">
           <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
@@ -478,12 +835,13 @@ export const POTrackingView = () => {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                  <th className="py-3 px-4 whitespace-nowrap">Job ID</th>
                   <th className="py-3 px-4 whitespace-nowrap">PO ID</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Client ID</th>
+                  {!isPOTeam && <th className="py-3 px-4 whitespace-nowrap">Client ID</th>}
                   <th className="py-3 px-4 min-w-[200px]">Project Title</th>
-                  <th className="py-3 px-3 text-center whitespace-nowrap">Offering Ver.</th>
+                  {!isPOTeam && <th className="py-3 px-3 text-center whitespace-nowrap">Offering Ver.</th>}
                   <th className="py-3 px-3 text-center whitespace-nowrap">Products</th>
-                  {!isPOTeam && <th className="py-3 px-4 text-right whitespace-nowrap">Approved Value (₹)</th>}
+                  <th className="py-3 px-4 text-right whitespace-nowrap">Product / Order Value (₹)</th>
                   <th className="py-3 px-3 text-center whitespace-nowrap">Status</th>
                   <th className="py-3 px-4 text-center whitespace-nowrap">Approval &amp; Execution Actions</th>
                 </tr>
@@ -492,6 +850,7 @@ export const POTrackingView = () => {
                 {pos.map((po) => {
                   const isPending = po.status !== 'Completed' && po.status !== 'Rejected';
                   const isActionLoading = actionLoading === po._id;
+                  const isFrozenForAdminPrice = ['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(po.poPricingStatus);
 
                   return (
                     <tr
@@ -500,32 +859,66 @@ export const POTrackingView = () => {
                         isPending ? 'bg-amber-50/20 hover:bg-amber-50/40' : 'hover:bg-slate-50/80'
                       }`}
                     >
+                      <td className="py-3.5 px-4 font-mono font-black text-slate-900 whitespace-nowrap">
+                        {po.jobId ? (
+                          <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-xs">{po.jobId}</span>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
                       <td className="py-3.5 px-4 font-mono font-black text-[#D95B1B]">
                         {po.poId}
                       </td>
-                      <td className="py-3.5 px-4 font-mono font-bold text-[#1E5BB8]">
-                        {po.clientId}
-                      </td>
+                      {!isPOTeam && (
+                        <td className="py-3.5 px-4 font-mono font-bold text-[#1E5BB8]">
+                          {po.clientId}
+                        </td>
+                      )}
                       <td className="py-3.5 px-4 text-slate-900 font-semibold max-w-xs">
                         <div className="truncate">{po.projectTitle}</div>
                         <span className="block text-[10px] text-slate-400 font-normal">
                           {po.segment} • {po.subSegment}
                         </span>
                       </td>
-                      <td className="py-3.5 px-3 text-center font-mono font-bold text-purple-700">
-                        {po.offeringVersionId}
-                      </td>
+                      {!isPOTeam && (
+                        <td className="py-3.5 px-3 text-center font-mono font-bold text-purple-700">
+                          {po.offeringVersionId}
+                        </td>
+                      )}
                       <td className="py-3.5 px-3 text-center font-bold text-slate-700">
                         {po.products?.length || 0}
                       </td>
-                      {!isPOTeam && (
-                        <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
-                          ₹ {Number(po.finalApprovedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </td>
-                      )}
+                      <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                        <div>₹ {Number(po.finalApprovedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+                        {po.poVerifiedTotalAmount > 0 && (
+                          <span className="block text-[10px] text-emerald-700 font-bold">
+                            Today: ₹ {Number(po.poVerifiedTotalAmount).toLocaleString('en-IN')}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-3.5 px-3 text-center whitespace-nowrap">
                         <div className="flex flex-col items-center gap-1">
                           {getStatusBadge(po.status)}
+                          {po.poPricingStatus === 'Sent to Admin' && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                              🔒 Frozen • Awaiting Admin Approval
+                            </span>
+                          )}
+                          {po.poPricingStatus === 'Quotation Generated' && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                              🔒 {po.adminQuotationNumber || 'Quotation'} Sent to Sales (Awaiting Client)
+                            </span>
+                          )}
+                          {po.poPricingStatus === 'Client Approved - Pending Admin' && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                              🔒 Client Approved • Pending Admin Clearance
+                            </span>
+                          )}
+                          {(po.poPricingStatus === 'Moved to PO Team' || po.poPricingStatus === 'Moved by Sales') && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              ✅ Client &amp; Admin Approved • Ready for PO
+                            </span>
+                          )}
                           {po.status === 'Rejected' && po.timeline?.length > 0 && (
                             <span className="text-[10px] font-semibold text-rose-700 max-w-[180px] truncate" title={po.timeline[po.timeline.length - 1]?.notes}>
                               Note: {po.timeline[po.timeline.length - 1]?.notes}
@@ -535,23 +928,48 @@ export const POTrackingView = () => {
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center space-x-1.5">
+                          {(isPOTeam || user?.role === 'ADMIN') && (
+                            <button
+                              type="button"
+                              onClick={() => openPriceCheckModal(po)}
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 inline-flex items-center space-x-1 cursor-pointer"
+                              title="Check Today's Inventory Price & Send to Admin"
+                            >
+                              <IndianRupee className="w-3.5 h-3.5" />
+                              <span>
+                                {po.poPricingStatus === 'Sent to Admin'
+                                  ? 'Update Price'
+                                  : po.poPricingStatus === 'Quotation Generated' || po.poPricingStatus === 'Moved by Sales'
+                                  ? 'View Price'
+                                  : 'Check Inv. Price'}
+                              </span>
+                            </button>
+                          )}
                           {isPending ? (
                             <>
                               {/* Direct Accept & Approve Button */}
                               <button
                                 type="button"
                                 onClick={() => handleQuickApprove(po)}
-                                disabled={isActionLoading}
-                                className="px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs hover:shadow transition-all inline-flex items-center space-x-1 cursor-pointer disabled:opacity-50"
-                                style={{ background: 'linear-gradient(90deg, #059669 0%, #10B981 100%)' }}
-                                title="Accept & Advance Project to Stage 3 (Advance Payment)"
+                                disabled={isActionLoading || isFrozenForAdminPrice}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs transition-all inline-flex items-center space-x-1 ${
+                                  isFrozenForAdminPrice
+                                    ? 'bg-slate-400 cursor-not-allowed opacity-70'
+                                    : 'hover:shadow cursor-pointer disabled:opacity-50'
+                                }`}
+                                style={isFrozenForAdminPrice ? undefined : { background: 'linear-gradient(90deg, #059669 0%, #10B981 100%)' }}
+                                title={
+                                  isFrozenForAdminPrice
+                                    ? 'Frozen: Price rate changed and sent to Admin. Wait for Admin approval before accepting.'
+                                    : 'Accept & Forward Project to Execution Department'
+                                }
                               >
                                 {isActionLoading ? (
                                   <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                                 ) : (
                                   <CheckCircle2 className="w-3.5 h-3.5" />
                                 )}
-                                <span>Accept &amp; Approve</span>
+                                <span>{isFrozenForAdminPrice ? 'Frozen (Admin Approval)' : 'Accept & Approve'}</span>
                               </button>
 
                               {/* Inspect Technical Details Button */}
@@ -571,12 +989,21 @@ export const POTrackingView = () => {
                               {/* Quick Reject Button */}
                               <button
                                 type="button"
+                                disabled={isFrozenForAdminPrice}
                                 onClick={() => {
                                   setRejectModalPO(po);
                                   setRejectionRemarks('');
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors inline-flex items-center cursor-pointer"
-                                title="Return or Reject with Remarks"
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors inline-flex items-center ${
+                                  isFrozenForAdminPrice
+                                    ? 'text-slate-400 bg-slate-100 border-slate-200 cursor-not-allowed opacity-60'
+                                    : 'text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200 cursor-pointer'
+                                }`}
+                                title={
+                                  isFrozenForAdminPrice
+                                    ? 'Frozen: Wait for Admin approval on price change'
+                                    : 'Return or Reject with Remarks'
+                                }
                               >
                                 <span>✕ Reject</span>
                               </button>
@@ -603,16 +1030,18 @@ export const POTrackingView = () => {
                             <div className="flex items-center space-x-2">
                               <span className="inline-flex items-center text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 px-2.5 py-1 rounded-lg">
                                 <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600" />
-                                Stage 3 Cleared
+                                Forwarded to Execution
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => navigate(`/departments/workflow?dept=3&search=${encodeURIComponent(po.poId || '')}`)}
-                                className="px-2.5 py-1 rounded-lg text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors inline-flex items-center space-x-1 cursor-pointer"
-                                title="Jump to Stage 3: Advance Payment"
-                              >
-                                <span>Stage 3 →</span>
-                              </button>
+                              {!isPOTeam && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate('/execution/dashboard')}
+                                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors inline-flex items-center space-x-1 cursor-pointer"
+                                  title="Open Execution Department"
+                                >
+                                  <span>Execution →</span>
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -625,6 +1054,8 @@ export const POTrackingView = () => {
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* ============================================================
           INSPECTION & TECHNICAL VERIFICATION MODAL
@@ -642,8 +1073,17 @@ export const POTrackingView = () => {
                   <h3 className="text-sm font-extrabold text-[#0A1E3F]">
                     Technical Verification: {selectedPO.poId}
                   </h3>
-                  <p className="text-[11px] text-slate-400 font-mono">
-                    Client ID: {selectedPO.clientId} &bull; Offering Ver: {selectedPO.offeringVersionId}
+                  <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                    {isPOTeam ? (
+                      <span>
+                        Job ID: <strong className="text-indigo-700">{selectedPO.jobId || 'N/A'}</strong>
+                        {selectedPO.projectTitle ? ` • ${selectedPO.projectTitle}` : ''}
+                      </span>
+                    ) : (
+                      <span>
+                        Job ID: <strong className="text-indigo-700">{selectedPO.jobId || 'N/A'}</strong> &bull; Client ID: {selectedPO.clientId} &bull; Offering Ver: {selectedPO.offeringVersionId}
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
@@ -690,9 +1130,14 @@ export const POTrackingView = () => {
 
             {/* Product Specifications Table */}
             <div className="space-y-2">
-              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
-                Approved Product Specifications
-              </h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                  Approved Product Specifications &amp; Price
+                </h4>
+                <div className="text-xs font-mono font-black text-[#0A4076]">
+                  Total Value: ₹ {Number(selectedPO.poVerifiedTotalAmount || selectedPO.finalApprovedAmount || 0).toLocaleString('en-IN')}
+                </div>
+              </div>
 
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
@@ -704,6 +1149,8 @@ export const POTrackingView = () => {
                       <th className="py-2.5 px-3 text-center">Amp</th>
                       <th className="py-2.5 px-3 text-center">kA</th>
                       <th className="py-2.5 px-3 text-center">Qty</th>
+                      <th className="py-2.5 px-3 text-right">Unit Price (₹)</th>
+                      <th className="py-2.5 px-3 text-right">Line Total (₹)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -720,6 +1167,12 @@ export const POTrackingView = () => {
                         <td className="py-2.5 px-3 text-center font-mono">{p.ampere}</td>
                         <td className="py-2.5 px-3 text-center font-mono">{p.kiloampere}</td>
                         <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">{p.quantity}</td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-700">
+                          ₹ {Number(p.unitPrice || p.approxUnitPrice || 0).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-black text-slate-900">
+                          ₹ {Number(p.lineTotal || (Number(p.quantity || 1) * Number(p.unitPrice || p.approxUnitPrice || 0))).toLocaleString('en-IN')}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -727,20 +1180,51 @@ export const POTrackingView = () => {
               </div>
             </div>
 
+            {['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus) && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Approval Frozen: Price change / Client quotation approval is in progress ({selectedPO.poPricingStatus}). You cannot Accept or Reject until Admin clears it back to PO Team.
+                </span>
+              </div>
+            )}
+
             {/* Action Buttons in Modal */}
             <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
               <button
                 type="button"
+                disabled={['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus)}
                 onClick={() => {
                   setRejectModalPO(selectedPO);
                   setSelectedPO(null);
                 }}
-                className="w-full sm:w-auto px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className={`w-full sm:w-auto px-4 py-2 border rounded-xl text-xs font-bold transition-colors ${
+                  ['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus)
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
+                    : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 cursor-pointer'
+                }`}
+                title={
+                  selectedPO.poPricingStatus === 'Sent to Admin'
+                    ? 'Frozen: Wait for Admin approval on price change'
+                    : 'Reject / Return for Correction'
+                }
               >
                 ✕ Reject / Return for Correction
               </button>
 
               <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedPO;
+                    setSelectedPO(null);
+                    openPriceCheckModal(target);
+                  }}
+                  className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition-colors inline-flex items-center space-x-1.5 cursor-pointer"
+                >
+                  <IndianRupee className="w-3.5 h-3.5" />
+                  <span>Check Current Inv. Price</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setSelectedPO(null)}
@@ -755,14 +1239,179 @@ export const POTrackingView = () => {
                     await handleQuickApprove(selectedPO);
                     setSelectedPO(null);
                   }}
-                  disabled={actionLoading === selectedPO._id}
-                  className="px-5 py-2 rounded-xl text-xs font-bold text-white shadow-md transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-                  style={{ background: 'linear-gradient(90deg, #059669 0%, #10B981 100%)' }}
+                  disabled={actionLoading === selectedPO._id || ['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus)}
+                  className={`px-5 py-2 rounded-xl text-xs font-bold text-white shadow-md transition-all flex items-center space-x-1.5 ${
+                    ['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus)
+                      ? 'bg-slate-400 cursor-not-allowed opacity-70'
+                      : 'cursor-pointer disabled:opacity-50'
+                  }`}
+                  style={['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus) ? undefined : { background: 'linear-gradient(90deg, #059669 0%, #10B981 100%)' }}
+                  title={
+                    ['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus)
+                      ? 'Frozen until Admin clears the client-approved quotation back to PO Team'
+                      : 'Accept & Forward to Execution Dept'
+                  }
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Accept &amp; Forward to Stage 3 (Advance Payment)</span>
+                  <span>
+                    {['Sent to Admin', 'Quotation Generated', 'Client Approved - Pending Admin'].includes(selectedPO.poPricingStatus)
+                      ? 'Frozen (Awaiting Admin Approval)'
+                      : 'Accept & Forward to Execution Dept'}
+                  </span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          CHECK TODAY'S INVENTORY PRICE & SEND TO ADMIN MODAL
+          ============================================================ */}
+      {priceModalPO && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
+            <div className="px-6 py-4 bg-[#0A4076] text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-white!">
+                  Today&apos;s Inventory Price Check — {priceModalPO.poId}
+                </h3>
+                <p className="text-xs text-blue-100 mt-0.5">
+                  {priceModalPO.jobId ? `${priceModalPO.jobId} • ` : ''}{priceModalPO.projectTitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPriceModalPO(null)}
+                className="text-white/80 hover:text-white text-sm font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {error && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {error}
+                </div>
+              )}
+              {priceLoading ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  Fetching today&apos;s live inventory prices...
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Sales Approx Value</span>
+                      <span className="text-sm font-black font-mono text-slate-700">
+                        ₹ {Number(salesApproxTotal || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-blue-600 block">Today&apos;s Subtotal</span>
+                      <span className="text-sm font-black font-mono text-blue-700">
+                        ₹ {priceItems.reduce((s, r) => s + (Number(r.lineTotal) || 0), 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-emerald-600 block">Today&apos;s Total (Incl. 18% GST)</span>
+                      <span className="text-sm font-black font-mono text-emerald-700">
+                        ₹ {Math.round(priceItems.reduce((s, r) => s + (Number(r.lineTotal) || 0), 0) * 1.18).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                          <th className="py-2.5 px-3">Project Product</th>
+                          <th className="py-2.5 px-3">Match Inventory Item (Today&apos;s Rate)</th>
+                          <th className="py-2.5 px-3 text-center">Qty</th>
+                          <th className="py-2.5 px-3 text-right">Sales Approx (₹)</th>
+                          <th className="py-2.5 px-3 text-right">Today&apos;s Inv. Price (₹)</th>
+                          <th className="py-2.5 px-3 text-right">Line Total (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {priceItems.map((row, idx) => (
+                          <tr key={idx}>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-slate-900">{row.productName}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {row.kilovolt} • {row.ampere} • {row.kiloampere}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <select
+                                value={row.inventoryItemCode || ''}
+                                onChange={(e) => handleInventoryMatchChange(idx, e.target.value)}
+                                className="w-full max-w-[230px] px-2 py-1.5 text-[11px] border border-slate-200 rounded-lg bg-white"
+                              >
+                                <option value="">-- Select Inventory Product --</option>
+                                {inventoryCatalog.map((inv) => (
+                                  <option key={inv.itemCode} value={inv.itemCode}>
+                                    [{inv.itemCode}] {inv.itemName} (₹{Number(inv.unitCost || 0).toLocaleString('en-IN')})
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-bold">{row.quantity}</td>
+                            <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                              ₹ {Number(row.approxUnitPrice || 0).toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <input
+                                type="number"
+                                min="0"
+                                value={row.currentInventoryPrice}
+                                onChange={(e) => handlePriceItemChange(idx, 'currentInventoryPrice', e.target.value)}
+                                className="w-28 px-2 py-1 text-right font-mono font-bold border border-blue-200 rounded-lg bg-blue-50/40"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                              ₹ {Number(row.lineTotal || 0).toLocaleString('en-IN')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      PO Team Remarks for Admin
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={priceRemarks}
+                      onChange={(e) => setPriceRemarks(e.target.value)}
+                      placeholder="e.g. Verified today's switchgear & copper busbar rates in Inventory..."
+                      className="w-full p-2.5 text-xs border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setPriceModalPO(null)}
+                      className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSendCurrentPriceToAdmin}
+                      disabled={sendingPrice}
+                      className="inline-flex items-center space-x-1.5 px-4 py-2 bg-[#0A4076] hover:bg-[#062B59] text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{sendingPrice ? 'Sending...' : 'Send Current Price to Admin'}</span>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../../api/client';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
+import { getPriorityForCustomerType, getPriorityBadgeStyle } from '../../constants/customerPriority';
 import {
   FileSpreadsheet,
   Search,
@@ -331,6 +332,11 @@ export const EnquiriesList = ({ presetStatus = '' }) => {
                   >
                     {/* 1. ERN Docket + Offer Date */}
                     <td className="py-3 px-3.5 whitespace-nowrap align-middle">
+                      {enq.jobId && (
+                        <span className="inline-block mb-1 text-[11px] font-mono font-black px-2 py-0.5 rounded-md bg-indigo-600 text-white">
+                          {enq.jobId}
+                        </span>
+                      )}
                       <Link
                         to={`/enquiries/${enq._id}`}
                         className="font-mono font-black text-xs text-[#1E5BB8] hover:underline block"
@@ -350,9 +356,14 @@ export const EnquiriesList = ({ presetStatus = '' }) => {
                       <div className="text-[11px] text-slate-500 font-medium mt-0.5 truncate">
                         {enq.clientId?.clientLocation || '-'}
                         {(enq.customerType || enq.clientId?.customerType) && (
-                          <span className="text-[#1E5BB8] font-semibold">
-                            {' • '}
-                            {enq.customerType || enq.clientId?.customerType}
+                          <span className="inline-flex items-center space-x-1.5">
+                            <span className="text-[#1E5BB8] font-semibold">
+                              {' • '}
+                              {enq.customerType || enq.clientId?.customerType}
+                            </span>
+                            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold border ${getPriorityBadgeStyle(getPriorityForCustomerType(enq.customerType || enq.clientId?.customerType, enq.projectPriority ?? enq.clientId?.projectPriority))}`}>
+                              {getPriorityForCustomerType(enq.customerType || enq.clientId?.customerType, enq.projectPriority ?? enq.clientId?.projectPriority)}%
+                            </span>
                           </span>
                         )}
                       </div>

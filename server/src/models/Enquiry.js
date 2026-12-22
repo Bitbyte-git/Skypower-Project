@@ -151,6 +151,11 @@ const enquirySchema = new mongoose.Schema(
       trim: true,
       index: true
     },
+    jobId: {
+      type: String,
+      trim: true,
+      index: true
+    },
     offerDate: {
       type: Date,
       required: [true, 'Offer date is required'],
@@ -171,6 +176,12 @@ const enquirySchema = new mongoose.Schema(
       type: String,
       required: [true, 'Customer type is required'],
       trim: true
+    },
+    projectPriority: {
+      type: Number,
+      min: [0, 'Project priority cannot be less than 0%'],
+      max: [100, 'Project priority cannot exceed 100%'],
+      default: 100
     },
     project: {
       standardType: {
@@ -452,7 +463,7 @@ const enquirySchema = new mongoose.Schema(
       drawingPdfUploadedByName: { type: String, default: '' },
       adminVerificationStatus: {
         type: String,
-        enum: ['Pending Upload', 'Pending Admin Verification', 'Verified & Approved', 'Revision Required'],
+        enum: ['Pending Upload', 'Uploaded (Draft)', 'Pending Execution Verification', 'Pending Admin Verification', 'Sent to Stock Admin', 'Verified & Approved', 'Revision Required'],
         default: 'Pending Upload'
       },
       adminVerifiedAt: { type: Date, default: null },

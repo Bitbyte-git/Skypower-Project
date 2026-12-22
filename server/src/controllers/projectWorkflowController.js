@@ -6,6 +6,8 @@ import { Enquiry } from '../models/Enquiry.js';
 import { Client } from '../models/Client.js';
 import { PurchaseOrder } from '../models/PurchaseOrder.js';
 import { SalesOrder } from '../models/SalesOrder.js';
+import { EngineeringProject } from '../models/EngineeringProject.js';
+import { InstallationService } from '../models/InstallationService.js';
 import {
   PROJECT_WORKFLOW_STATUSES,
   DEPARTMENT_APPROVAL_STATUSES
@@ -87,7 +89,7 @@ export const getDepartments = async (req, res, next) => {
  */
 export const getProjectWorkflows = async (req, res, next) => {
   try {
-    const { departmentCode, departmentSequence, status, search, page = 1, limit = 50 } = req.query;
+    const { departmentCode, departmentSequence, status, search, page = 1, limit = 200 } = req.query;
 
     const query = {};
 
@@ -143,7 +145,7 @@ export const getProjectWorkflows = async (req, res, next) => {
       })
       .populate('currentDepartmentId')
       .populate('lastRejectedDepartmentId')
-      .sort({ updatedAt: -1 })
+      .sort({ projectTrackingId: -1 })
       .skip((Number(page) - 1) * Number(limit))
       .limit(Number(limit));
 
@@ -186,7 +188,11 @@ export const getProjectWorkflows = async (req, res, next) => {
         };
         activeDeptCode = map[dSeq];
       }
-      if (!activeDeptCode) activeDeptCode = w.currentDepartmentCode;
+      if (!activeDeptCode) {
+        activeDeptCode = [USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER].includes(req.user.role)
+          ? 'SALES'
+          : w.currentDepartmentCode;
+      }
       wObj.enquiryId = sanitizeEnquiryClient(wObj.enquiryId, activeDeptCode);
 
       return wObj;
@@ -285,7 +291,12 @@ export const getProjectWorkflowById = async (req, res, next) => {
     // Apply strict client & commercial data sanitization rule
     const isRestrictedRole = [USER_ROLES.STOCK_ADMIN, USER_ROLES.MANUFACTURING, USER_ROLES.PO_TEAM].includes(req.user.role);
     const hidePricingRoles = [...[USER_ROLES.STOCK_ADMIN, USER_ROLES.MANUFACTURING, USER_ROLES.PO_TEAM, USER_ROLES.QUALITY_TESTING, USER_ROLES.DELIVERY, USER_ROLES.INSTALLATION]];
-    const targetDeptCode = isRestrictedRole ? req.user.role : (viewDepartment || workflow.currentDepartmentCode);
+    const isClientPrivilegedRole = [USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER].includes(req.user.role);
+    const targetDeptCode = isRestrictedRole
+      ? req.user.role
+      : isClientPrivilegedRole
+      ? (viewDepartment || 'SALES')
+      : (viewDepartment || workflow.currentDepartmentCode);
     workflowObj.enquiryId = sanitizeEnquiryClient(workflowObj.enquiryId, targetDeptCode);
     if (hidePricingRoles.includes(req.user.role)) {
       workflowObj.advancePaymentDetails = {
@@ -322,6 +333,17 @@ export const submitForManagerReview = async (req, res, next) => {
 
     if (!workflow) {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    const currentVerifyStatus = workflow.drawingOADetails?.adminVerificationStatus;
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentVerifyStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Drawing PDF is locked because it has already been submitted to Execution Department.'
+      });
     }
 
     if (
@@ -398,6 +420,17 @@ export const managerForward = async (req, res, next) => {
 
     if (!workflow) {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    const currentVerifyStatus = workflow.drawingOADetails?.adminVerificationStatus;
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentVerifyStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Drawing PDF is locked because it has already been submitted to Execution Department.'
+      });
     }
 
     const previousStatus = workflow.overallStatus;
@@ -502,6 +535,17 @@ export const departmentAction = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
     }
 
+    const currentVerifyStatus = workflow.drawingOADetails?.adminVerificationStatus;
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentVerifyStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Drawing PDF is locked because it has already been submitted to Execution Department.'
+      });
+    }
+
     const currentSeq = departmentSequence ? Number(departmentSequence) : workflow.currentDepartmentSequence;
     const isManagerOrAdmin = req.user.role === USER_ROLES.MANAGER || req.user.role === USER_ROLES.ADMIN;
     const isAccountantForStage3 = req.user.role === USER_ROLES.ACCOUNTANT && currentSeq === 3;
@@ -594,6 +638,42 @@ export const departmentAction = async (req, res, next) => {
         workflow.rejectedBy = null;
       }
 
+      // If Stage 2 (PO Team) approves, forward to Execution Department (before Stage 3: Advance Payment)
+      if (currentSeq === 2) {
+        workflow.currentDepartmentCode = 'EXECUTION';
+        workflow.overallStatus = PROJECT_WORKFLOW_STATUSES.UNDER_DEPARTMENT_REVIEW;
+        workflow.completionPercentage = 25;
+        workflow.executionDetails = {
+          ...(workflow.executionDetails?.toObject ? workflow.executionDetails.toObject() : workflow.executionDetails || {}),
+          status: 'Pending Execution',
+          assignedAt: new Date(),
+          assignedByName: req.user.name,
+          remarks: remarks || 'Approved by PO Team and forwarded to Execution Department.'
+        };
+        await workflow.save();
+
+        await WorkflowHistory.create({
+          workflowId: workflow._id,
+          enquiryId: workflow.enquiryId,
+          projectTrackingId: workflow.projectTrackingId,
+          departmentCode: currentDept.departmentCode,
+          departmentName: currentDept.departmentName,
+          action: action === 'REACCEPT' ? 'Re-Accepted & Forwarded to Execution' : 'Accepted & Forwarded to Execution',
+          actionBy: req.user._id,
+          actionByName: req.user.name,
+          actionByRole: req.user.role,
+          previousStatus,
+          newStatus: workflow.overallStatus,
+          remarks: remarks || 'Approved by PO Team and forwarded to Execution Department.'
+        });
+
+        return res.status(200).json({
+          success: true,
+          message: `PO Team approved ${workflow.projectTrackingId} and forwarded it to Execution Department!`,
+          workflow
+        });
+      }
+
       // If Stage 3 (Advance Payment) or advancePaymentDetails passed
       if (req.body.advancePaymentDetails || currentSeq === 3) {
         const apData = req.body.advancePaymentDetails || {};
@@ -615,19 +695,19 @@ export const departmentAction = async (req, res, next) => {
         const drawData = req.body.drawingOADetails || {};
         const currentDrawingPdf = drawData.drawingPdfUrl || workflow.drawingOADetails?.drawingPdfUrl;
 
-        // Strict: Drawing PDF must be uploaded before Admin can verify or advance to Stage 5
+        // Strict: Drawing PDF must be uploaded before Execution Dept / Admin can verify or advance to Stage 5
         if (!currentDrawingPdf) {
           return res.status(400).json({
             success: false,
-            message: 'Drawing PDF is required: The user must upload the official Drawing PDF before Admin verification and approval.'
+            message: 'Drawing PDF is required: The Design Engineer must upload the official Drawing PDF before verification and approval.'
           });
         }
 
-        // Strict: Only Admin or General Manager can perform the final verification to move to Stage 5
-        if (req.user.role !== 'ADMIN' && req.user.role !== 'MANAGER') {
+        // Strict: Only Execution Dept, Admin, or General Manager can perform the final verification to move to Stage 5
+        if (!['EXECUTION', 'ADMIN', 'MANAGER'].includes(req.user.role)) {
           return res.status(403).json({
             success: false,
-            message: 'Drawing PDF has been uploaded and is pending Admin verification. Only an Administrator or Operations Manager can verify drawings and advance the project to Stage 5.'
+            message: 'Drawing PDF has been uploaded and is pending Execution Department verification. Only Execution Department, Administrator, or Operations Manager can verify drawings and advance the project to Stage 5.'
           });
         }
 
@@ -639,7 +719,7 @@ export const departmentAction = async (req, res, next) => {
           adminVerifiedAt: new Date(),
           adminVerifiedBy: req.user._id,
           adminVerifiedByName: req.user.name,
-          adminVerificationRemarks: remarks || 'Drawing PDF verified and approved by Admin.',
+          adminVerificationRemarks: remarks || `Drawing PDF verified and approved by ${req.user.role === 'EXECUTION' ? 'Execution Department' : req.user.name}.`,
           approvedAt: drawData.approvedAt || new Date(),
           approvedBy: req.user._id,
           approvedByName: req.user.name
@@ -824,6 +904,17 @@ export const salesResubmit = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
     }
 
+    const currentVerifyStatus = workflow.drawingOADetails?.adminVerificationStatus;
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentVerifyStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Drawing PDF is locked because it has already been submitted to Execution Department.'
+      });
+    }
+
     if (workflow.overallStatus !== PROJECT_WORKFLOW_STATUSES.RETURNED_FOR_CORRECTION) {
       return res.status(400).json({
         success: false,
@@ -942,6 +1033,17 @@ export const updateAdvancePayment = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
     }
 
+    const currentVerifyStatus = workflow.drawingOADetails?.adminVerificationStatus;
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentVerifyStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Drawing PDF is locked because it has already been submitted to Execution Department.'
+      });
+    }
+
     workflow.advancePaymentDetails = {
       ...(workflow.advancePaymentDetails || {}),
       ...advancePaymentDetails,
@@ -979,6 +1081,17 @@ export const updateDrawingOADetails = async (req, res, next) => {
 
     if (!workflow) {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    const currentVerifyStatus = workflow.drawingOADetails?.adminVerificationStatus;
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentVerifyStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Drawing PDF is locked because it has already been submitted to Execution Department.'
+      });
     }
 
     workflow.drawingOADetails = {
@@ -1023,10 +1136,22 @@ export const uploadWorkflowDrawingPdf = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Project workflow not found.' });
     }
 
+    const currentVerifyStatus = workflow.drawingOADetails?.adminVerificationStatus;
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentVerifyStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Drawing PDF is locked because it has already been submitted to Execution Department.'
+      });
+    }
+
     const cloudRes = await uploadImageToCloudinary(
       req.file.path,
       req.file.filename,
-      'skypower_erp/drawing_pdfs'
+      'skypower_erp/drawing_pdfs',
+      req.file.mimetype
     );
     const drawingPdfUrl = cloudRes.url;
     const drawingPdfName = req.file.originalname;
@@ -1048,7 +1173,15 @@ export const uploadWorkflowDrawingPdf = async (req, res, next) => {
       drawingPdfUploadedAt: new Date(),
       drawingPdfUploadedBy: req.user._id,
       drawingPdfUploadedByName: req.user.name,
-      adminVerificationStatus: 'Pending Admin Verification'
+      adminVerificationStatus: 'Uploaded (Draft)',
+      reassignedAt: null,
+      reassignedByName: '',
+      reassignedNote: '',
+      customerSubmittedAt: null,
+      customerSubmittedByName: '',
+      customerAcceptedAt: null,
+      customerAcceptedByName: '',
+      customerAcceptanceNotes: ''
     };
 
     await workflow.save();
@@ -1069,13 +1202,535 @@ export const uploadWorkflowDrawingPdf = async (req, res, next) => {
       actionByRole: req.user.role,
       previousStatus: workflow.overallStatus,
       newStatus: workflow.overallStatus,
-      remarks: `Drawing PDF (${drawingPdfName}) uploaded by ${req.user.name}. Status: Pending Admin Verification.`
+      remarks: `Drawing PDF (${drawingPdfName}) uploaded as draft by ${req.user.name}. Ready to submit to Execution Department.`
     });
 
     return res.status(200).json({
       success: true,
-      message: 'Drawing PDF uploaded successfully. Awaiting Admin verification.',
+      message: 'Drawing PDF uploaded as draft. Click "Submit to Execution Dept" when ready.',
       drawingOADetails: workflow.drawingOADetails,
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const submitDrawingToExecution = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    if (!workflow.drawingOADetails?.drawingPdfUrl) {
+      return res.status(400).json({ success: false, message: 'Please upload a Drawing PDF before submitting.' });
+    }
+
+    const currentStatus = workflow.drawingOADetails.adminVerificationStatus || 'Pending Upload';
+    if (!['Pending Upload', 'Uploaded (Draft)', 'Revision Required'].includes(currentStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: `Drawing PDF has already been submitted (Status: ${currentStatus}).`
+      });
+    }
+
+    workflow.drawingOADetails = {
+      ...(workflow.drawingOADetails?.toObject ? workflow.drawingOADetails.toObject() : workflow.drawingOADetails || {}),
+      adminVerificationStatus: 'Pending Execution Verification',
+      adminVerificationRemarks: ''
+    };
+
+    await workflow.save();
+    await Enquiry.findByIdAndUpdate(workflow.enquiryId, {
+      $set: { drawingOADetails: workflow.drawingOADetails }
+    });
+
+    await WorkflowHistory.create({
+      workflowId: workflow._id,
+      enquiryId: workflow.enquiryId,
+      projectTrackingId: workflow.projectTrackingId,
+      departmentCode: 'DRAWING',
+      departmentName: 'Drawing / Order Acknowledgement',
+      action: 'Drawing Submitted to Execution',
+      actionBy: req.user._id,
+      actionByName: req.user.name,
+      actionByRole: req.user.role,
+      previousStatus: workflow.overallStatus,
+      newStatus: workflow.overallStatus,
+      remarks: `Drawing PDF (${workflow.drawingOADetails.drawingPdfName || 'Drawing.pdf'}) submitted to Execution Department by ${req.user.name}.`
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Drawing PDF submitted to Execution Department for verification & approval!',
+      drawingOADetails: workflow.drawingOADetails,
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const removeWorkflowDrawingPdf = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    const currentStatus = workflow.drawingOADetails?.adminVerificationStatus || 'Pending Upload';
+    if (
+      req.user.role !== 'ADMIN' &&
+      ['Pending Execution Verification', 'Pending Admin Verification', 'Verified & Approved', 'Sent to Stock Admin'].includes(currentStatus)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Cannot remove Drawing PDF because it has already been submitted to Execution Department.'
+      });
+    }
+
+    workflow.drawingOADetails = {
+      ...(workflow.drawingOADetails?.toObject ? workflow.drawingOADetails.toObject() : workflow.drawingOADetails || {}),
+      drawingPdfUrl: '',
+      drawingPdfName: '',
+      drawingPdfUploadedAt: null,
+      drawingPdfUploadedBy: null,
+      drawingPdfUploadedByName: '',
+      adminVerificationStatus: 'Pending Upload',
+      adminVerificationRemarks: ''
+    };
+
+    await workflow.save();
+    await Enquiry.findByIdAndUpdate(workflow.enquiryId, {
+      $set: { drawingOADetails: workflow.drawingOADetails }
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Draft Drawing PDF removed.',
+      drawingOADetails: workflow.drawingOADetails,
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const salesRejectDrawing = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { remarks } = req.body;
+
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    if (!workflow.drawingOADetails?.drawingPdfUrl) {
+      return res.status(400).json({ success: false, message: 'No Drawing PDF found on this project.' });
+    }
+
+    const previousStatus = workflow.overallStatus;
+    const reasonText = (remarks || '').trim() || 'Client/Sales revision required.';
+    const fullNote = `Rejected by Sales (${req.user.name}): ${reasonText}`;
+
+    workflow.drawingOADetails = {
+      ...(workflow.drawingOADetails?.toObject ? workflow.drawingOADetails.toObject() : workflow.drawingOADetails || {}),
+      adminVerificationStatus: 'Revision Required',
+      adminVerificationRemarks: fullNote,
+      sentToSalesAt: null,
+      reassignedAt: null,
+      reassignedByName: '',
+      reassignedNote: '',
+      customerSubmittedAt: null,
+      customerSubmittedByName: '',
+      customerAcceptedAt: null,
+      customerAcceptedByName: '',
+      customerAcceptanceNotes: ''
+    };
+
+    // Return workflow stage back to Stage 4 (DRAWING) so Design Engineer can re-upload
+    const dept4 = await Department.findOne({ sequenceNumber: 4 });
+    if (dept4) {
+      workflow.currentDepartmentId = dept4._id;
+      workflow.currentDepartmentCode = dept4.departmentCode;
+    } else {
+      workflow.currentDepartmentCode = 'DRAWING';
+    }
+    workflow.currentDepartmentSequence = 4;
+    workflow.overallStatus = PROJECT_WORKFLOW_STATUSES.UNDER_DEPARTMENT_REVIEW;
+    workflow.completionPercentage = 40;
+
+    await DepartmentApproval.findOneAndUpdate(
+      { workflowId: workflow._id, departmentSequence: 4 },
+      {
+        status: DEPARTMENT_APPROVAL_STATUSES.RETURNED,
+        reviewedBy: req.user._id,
+        reviewedAt: new Date(),
+        remarks: fullNote
+      }
+    );
+
+    await workflow.save();
+    await Enquiry.findByIdAndUpdate(workflow.enquiryId, {
+      $set: { drawingOADetails: workflow.drawingOADetails }
+    });
+
+    try {
+      const linkedSo = await SalesOrder.findOne({ enquiryId: workflow.enquiryId }).select('_id').lean();
+      if (linkedSo) {
+        await EngineeringProject.findOneAndUpdate(
+          { salesOrderId: linkedSo._id },
+          {
+            status: 'Revision In Progress',
+            'stats.approvedDrawings': 0,
+            'stats.revisionPendingDrawings': 1
+          }
+        );
+      }
+    } catch (engErr) {
+      console.error('Error syncing EngineeringProject on Sales drawing rejection:', engErr);
+    }
+
+    await WorkflowHistory.create({
+      workflowId: workflow._id,
+      enquiryId: workflow.enquiryId,
+      projectTrackingId: workflow.projectTrackingId,
+      departmentCode: 'SALES',
+      departmentName: 'Sales & Marketing',
+      action: 'Drawing Rejected by Sales',
+      actionBy: req.user._id,
+      actionByName: req.user.name,
+      actionByRole: req.user.role,
+      previousStatus,
+      newStatus: workflow.overallStatus,
+      remarks: fullNote
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Drawing rejected and returned to Design Engineer & Execution Dept for revision.',
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const salesSendDrawingToCustomer = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    if (!workflow.drawingOADetails?.drawingPdfUrl) {
+      return res.status(400).json({ success: false, message: 'No Drawing PDF found on this project.' });
+    }
+
+    workflow.drawingOADetails = {
+      ...(workflow.drawingOADetails?.toObject ? workflow.drawingOADetails.toObject() : workflow.drawingOADetails || {}),
+      customerApprovalStatus: 'Pending Customer Approval',
+      customerSubmittedAt: new Date(),
+      customerSubmittedByName: req.user.name
+    };
+
+    await workflow.save();
+    await Enquiry.findByIdAndUpdate(workflow.enquiryId, {
+      $set: { drawingOADetails: workflow.drawingOADetails }
+    });
+
+    await WorkflowHistory.create({
+      workflowId: workflow._id,
+      enquiryId: workflow.enquiryId,
+      projectTrackingId: workflow.projectTrackingId,
+      departmentCode: 'SALES',
+      departmentName: 'Sales & Marketing',
+      action: 'Drawing Sent to Customer',
+      actionBy: req.user._id,
+      actionByName: req.user.name,
+      actionByRole: req.user.role,
+      previousStatus: workflow.overallStatus,
+      newStatus: workflow.overallStatus,
+      remarks: `Approved Drawing PDF sent to customer by ${req.user.name}.`
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Drawing PDF marked as sent to customer!',
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const salesCustomerAcceptedDrawing = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { remarks } = req.body;
+
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    if (!workflow.drawingOADetails?.drawingPdfUrl) {
+      return res.status(400).json({ success: false, message: 'No Drawing PDF found on this project.' });
+    }
+
+    const notes = (remarks || '').trim() || 'Customer accepted the drawing.';
+
+    workflow.drawingOADetails = {
+      ...(workflow.drawingOADetails?.toObject ? workflow.drawingOADetails.toObject() : workflow.drawingOADetails || {}),
+      customerApprovalStatus: 'Approved with Code 1 (Clean)',
+      customerSubmittedAt: workflow.drawingOADetails?.customerSubmittedAt || new Date(),
+      customerSubmittedByName: workflow.drawingOADetails?.customerSubmittedByName || req.user.name,
+      customerAcceptedAt: new Date(),
+      customerAcceptedByName: req.user.name,
+      customerAcceptanceNotes: notes
+    };
+
+    await workflow.save();
+    await Enquiry.findByIdAndUpdate(workflow.enquiryId, {
+      $set: { drawingOADetails: workflow.drawingOADetails }
+    });
+
+    await WorkflowHistory.create({
+      workflowId: workflow._id,
+      enquiryId: workflow.enquiryId,
+      projectTrackingId: workflow.projectTrackingId,
+      departmentCode: 'SALES',
+      departmentName: 'Sales & Marketing',
+      action: 'Customer Accepted & Moved to Execution',
+      actionBy: req.user._id,
+      actionByName: req.user.name,
+      actionByRole: req.user.role,
+      previousStatus: workflow.overallStatus,
+      newStatus: workflow.overallStatus,
+      remarks: `Customer accepted drawing (${req.user.name}): ${notes}`
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Customer acceptance recorded and moved to Execution Department!',
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const salesUploadInstallationPdf = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Please select a PDF file to upload.' });
+    }
+
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    if (req.user.role !== USER_ROLES.ADMIN && workflow.salesInstallationHandover?.sentAt) {
+      return res.status(403).json({
+        success: false,
+        message: 'Handover PDF is locked because it has already been sent to Installation & Service.'
+      });
+    }
+
+    const cloudRes = await uploadImageToCloudinary(
+      req.file.path,
+      req.file.filename,
+      'skypower_erp/installation_handover',
+      req.file.mimetype
+    );
+
+    workflow.salesInstallationHandover = {
+      ...(workflow.salesInstallationHandover?.toObject
+        ? workflow.salesInstallationHandover.toObject()
+        : workflow.salesInstallationHandover || {}),
+      pdfUrl: cloudRes.url,
+      pdfName: req.file.originalname,
+      uploadedAt: new Date(),
+      uploadedByName: req.user.name
+    };
+    await workflow.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'PDF uploaded! Click "Send PDF to Installation & Service" when ready.',
+      pdfUrl: cloudRes.url,
+      pdfName: req.file.originalname,
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const salesSendToInstallation = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { remarks } = req.body;
+
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    if (!workflow.salesInstallationHandover?.pdfUrl) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please upload a PDF before sending to Installation & Service.'
+      });
+    }
+
+    const previousStatus = workflow.overallStatus;
+    const note = (remarks || '').trim() || `Handover PDF (${workflow.salesInstallationHandover.pdfName || 'Document.pdf'}) forwarded to Installation & Service.`;
+
+    workflow.salesInstallationHandover = {
+      ...(workflow.salesInstallationHandover?.toObject
+        ? workflow.salesInstallationHandover.toObject()
+        : workflow.salesInstallationHandover || {}),
+      sentAt: new Date(),
+      sentByName: req.user.name,
+      remarks: note
+    };
+
+    const dept10 = await Department.findOne({ sequenceNumber: 10 });
+    if (dept10) {
+      workflow.currentDepartmentId = dept10._id;
+      workflow.currentDepartmentCode = dept10.departmentCode;
+    } else {
+      workflow.currentDepartmentCode = 'INSTALLATION';
+    }
+    workflow.currentDepartmentSequence = 10;
+    workflow.overallStatus = PROJECT_WORKFLOW_STATUSES.UNDER_DEPARTMENT_REVIEW;
+    workflow.completionPercentage = 95;
+
+    await DepartmentApproval.findOneAndUpdate(
+      { workflowId: workflow._id, departmentSequence: 9, status: { $ne: DEPARTMENT_APPROVAL_STATUSES.ACCEPTED } },
+      {
+        status: DEPARTMENT_APPROVAL_STATUSES.ACCEPTED,
+        reviewedBy: req.user._id,
+        reviewedAt: new Date(),
+        remarks: 'Cleared via Sales handover to Installation & Service.'
+      }
+    );
+    await DepartmentApproval.findOneAndUpdate(
+      { workflowId: workflow._id, departmentSequence: 10 },
+      { status: DEPARTMENT_APPROVAL_STATUSES.PENDING }
+    );
+
+    await workflow.save();
+
+    // Ensure an InstallationService record exists
+    const existingInst = await InstallationService.findOne({ projectWorkflowId: workflow._id });
+    if (!existingInst) {
+      const year = new Date().getFullYear();
+      const svcPrefix = `SVC-${year}-`;
+      const lastSvc = await InstallationService.findOne({ serviceJobNumber: { $regex: `^${svcPrefix}` } })
+        .sort({ createdAt: -1 })
+        .lean();
+      let nextSvcNum = 1;
+      if (lastSvc?.serviceJobNumber) {
+        const parsed = parseInt(lastSvc.serviceJobNumber.split('-')[2], 10);
+        if (!Number.isNaN(parsed)) nextSvcNum = parsed + 1;
+      }
+      const so = workflow.enquiryId ? await SalesOrder.findOne({ enquiryId: workflow.enquiryId }).lean() : null;
+      await InstallationService.create({
+        serviceJobNumber: `${svcPrefix}${String(nextSvcNum).padStart(4, '0')}`,
+        deliveryDispatchId: null,
+        projectWorkflowId: workflow._id,
+        projectTrackingId: workflow.projectTrackingId,
+        enquiryId: workflow.enquiryId,
+        siteLocation: so?.siteAddress || 'Client Site',
+        status: 'Planned',
+        remarks: note
+      });
+    }
+
+    await WorkflowHistory.create({
+      workflowId: workflow._id,
+      enquiryId: workflow.enquiryId,
+      projectTrackingId: workflow.projectTrackingId,
+      departmentCode: 'SALES',
+      departmentName: 'Sales & Marketing',
+      action: 'Sales Handover PDF Sent to Installation & Service',
+      actionBy: req.user._id,
+      actionByName: req.user.name,
+      actionByRole: req.user.role,
+      previousStatus,
+      newStatus: workflow.overallStatus,
+      remarks: note
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Handover PDF sent to Installation & Service Module!',
+      workflow
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const salesRemoveInstallationPdf = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const workflow = await ProjectWorkflow.findOne({
+      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { projectTrackingId: id }]
+    });
+    if (!workflow) {
+      return res.status(404).json({ success: false, message: 'Project workflow not found.' });
+    }
+
+    if (req.user.role !== USER_ROLES.ADMIN && workflow.salesInstallationHandover?.sentAt) {
+      return res.status(403).json({
+        success: false,
+        message: 'Cannot remove PDF because it has already been sent to Installation & Service.'
+      });
+    }
+
+    workflow.salesInstallationHandover = {
+      pdfUrl: '',
+      pdfName: '',
+      uploadedAt: null,
+      uploadedByName: '',
+      sentAt: null,
+      sentByName: '',
+      remarks: ''
+    };
+    await workflow.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Draft handover PDF removed.',
       workflow
     });
   } catch (err) {

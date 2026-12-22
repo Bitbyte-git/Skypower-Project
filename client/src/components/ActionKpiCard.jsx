@@ -4,66 +4,73 @@ import { Link } from 'react-router-dom';
 const TONE_MAP = {
   amber: {
     border: 'border-amber-300',
-    ring: 'ring-2 ring-amber-400/60 bg-amber-50/40',
-    text: 'text-amber-700',
-    count: 'text-amber-800',
-    dot: 'bg-amber-500',
-    badge: 'bg-amber-100 text-amber-800 border-amber-300',
-    hover: 'hover:border-amber-400 hover:shadow-amber-100/80'
+    softBg: 'bg-gradient-to-br from-amber-200/80 via-amber-100 to-orange-50',
+    ring: 'ring-2 ring-amber-500/70 bg-gradient-to-br from-amber-200 via-amber-100 to-orange-50',
+    text: 'text-amber-900',
+    count: 'text-amber-950',
+    dot: 'bg-amber-600',
+    badge: 'bg-amber-200 text-amber-950 border-amber-400',
+    hover: 'hover:border-amber-400 hover:shadow-amber-200/70'
   },
   rose: {
     border: 'border-rose-300',
-    ring: 'ring-2 ring-rose-400/60 bg-rose-50/40',
-    text: 'text-rose-700',
-    count: 'text-rose-800',
-    dot: 'bg-rose-500',
-    badge: 'bg-rose-100 text-rose-800 border-rose-300',
-    hover: 'hover:border-rose-400 hover:shadow-rose-100/80'
+    softBg: 'bg-gradient-to-br from-rose-200/80 via-rose-100 to-red-50',
+    ring: 'ring-2 ring-rose-500/70 bg-gradient-to-br from-rose-200 via-rose-100 to-red-50',
+    text: 'text-rose-900',
+    count: 'text-rose-950',
+    dot: 'bg-rose-600',
+    badge: 'bg-rose-200 text-rose-950 border-rose-400',
+    hover: 'hover:border-rose-400 hover:shadow-rose-200/70'
   },
   emerald: {
     border: 'border-emerald-300',
-    ring: 'ring-2 ring-emerald-400/60 bg-emerald-50/40',
-    text: 'text-emerald-700',
-    count: 'text-emerald-800',
-    dot: 'bg-emerald-500',
-    badge: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-    hover: 'hover:border-emerald-400 hover:shadow-emerald-100/80'
+    softBg: 'bg-gradient-to-br from-emerald-200/80 via-emerald-100 to-teal-50',
+    ring: 'ring-2 ring-emerald-500/70 bg-gradient-to-br from-emerald-200 via-emerald-100 to-teal-50',
+    text: 'text-emerald-900',
+    count: 'text-emerald-950',
+    dot: 'bg-emerald-600',
+    badge: 'bg-emerald-200 text-emerald-950 border-emerald-400',
+    hover: 'hover:border-emerald-400 hover:shadow-emerald-200/70'
   },
   blue: {
     border: 'border-sky-300',
-    ring: 'ring-2 ring-sky-400/60 bg-sky-50/40',
-    text: 'text-sky-700',
-    count: 'text-sky-800',
-    dot: 'bg-sky-500',
-    badge: 'bg-sky-100 text-sky-800 border-sky-300',
-    hover: 'hover:border-sky-400 hover:shadow-sky-100/80'
+    softBg: 'bg-gradient-to-br from-sky-200/80 via-sky-100 to-blue-50',
+    ring: 'ring-2 ring-sky-500/70 bg-gradient-to-br from-sky-200 via-sky-100 to-blue-50',
+    text: 'text-sky-900',
+    count: 'text-sky-950',
+    dot: 'bg-sky-600',
+    badge: 'bg-sky-200 text-sky-950 border-sky-400',
+    hover: 'hover:border-sky-400 hover:shadow-sky-200/70'
   },
   indigo: {
     border: 'border-indigo-300',
-    ring: 'ring-2 ring-indigo-400/60 bg-indigo-50/40',
-    text: 'text-indigo-700',
-    count: 'text-indigo-800',
-    dot: 'bg-indigo-500',
-    badge: 'bg-indigo-100 text-indigo-800 border-indigo-300',
-    hover: 'hover:border-indigo-400 hover:shadow-indigo-100/80'
+    softBg: 'bg-gradient-to-br from-indigo-200/80 via-indigo-100 to-blue-50',
+    ring: 'ring-2 ring-indigo-500/70 bg-gradient-to-br from-indigo-200 via-indigo-100 to-blue-50',
+    text: 'text-indigo-900',
+    count: 'text-indigo-950',
+    dot: 'bg-indigo-600',
+    badge: 'bg-indigo-200 text-indigo-950 border-indigo-400',
+    hover: 'hover:border-indigo-400 hover:shadow-indigo-200/70'
   },
   violet: {
     border: 'border-violet-300',
-    ring: 'ring-2 ring-violet-400/60 bg-violet-50/40',
-    text: 'text-violet-700',
-    count: 'text-violet-800',
-    dot: 'bg-violet-500',
-    badge: 'bg-violet-100 text-violet-800 border-violet-300',
-    hover: 'hover:border-violet-400 hover:shadow-violet-100/80'
+    softBg: 'bg-gradient-to-br from-violet-200/80 via-purple-100 to-fuchsia-50',
+    ring: 'ring-2 ring-violet-500/70 bg-gradient-to-br from-violet-200 via-purple-100 to-fuchsia-50',
+    text: 'text-violet-900',
+    count: 'text-violet-950',
+    dot: 'bg-violet-600',
+    badge: 'bg-violet-200 text-violet-950 border-violet-400',
+    hover: 'hover:border-violet-400 hover:shadow-violet-200/70'
   },
   slate: {
-    border: 'border-slate-200',
-    ring: 'ring-1 ring-slate-300 bg-white',
-    text: 'text-slate-600',
-    count: 'text-slate-900',
-    dot: 'bg-slate-500',
-    badge: 'bg-slate-100 text-slate-700 border-slate-200',
-    hover: 'hover:border-slate-300 hover:shadow-slate-100/80'
+    border: 'border-slate-300',
+    softBg: 'bg-gradient-to-br from-slate-200/80 via-slate-100 to-white',
+    ring: 'ring-1 ring-slate-400 bg-slate-100',
+    text: 'text-slate-800',
+    count: 'text-slate-950',
+    dot: 'bg-slate-600',
+    badge: 'bg-slate-200 text-slate-800 border-slate-300',
+    hover: 'hover:border-slate-400 hover:shadow-slate-200/70'
   }
 };
 
@@ -93,16 +100,16 @@ export const ActionKpiCard = ({
     isUrgent
       ? `${t.border} ${t.ring} ${t.hover} shadow-sm`
       : active
-      ? `${t.border} ring-2 ring-slate-900/20 bg-white shadow-sm`
+      ? `${t.border} ${t.softBg} ring-2 ring-slate-900/20 shadow-sm`
       : isEmpty
-      ? 'border-slate-200 bg-white/80 opacity-75 hover:opacity-100 hover:border-slate-300'
-      : `border-slate-200 bg-white ${t.hover} shadow-xs`
+      ? `${t.border} ${t.softBg} ${t.hover} shadow-2xs`
+      : `${t.border} ${t.softBg} ${t.hover} shadow-xs`
   ].join(' ');
 
   const content = (
     <>
       <div className="flex items-center justify-between gap-2 min-w-0">
-        <span className={`text-[11px] font-black uppercase tracking-wider leading-tight truncate ${isUrgent ? t.text : 'text-slate-500'}`}>
+        <span className={`text-[11px] font-black uppercase tracking-wider leading-tight truncate ${t.text}`}>
           {title}
         </span>
         <div className="flex items-center space-x-1.5 shrink-0">
@@ -112,16 +119,16 @@ export const ActionKpiCard = ({
               <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${t.dot}`} />
             </span>
           )}
-          {Icon && <Icon className={`w-4 h-4 ${isUrgent ? t.text : 'text-slate-400 group-hover:scale-110 transition-transform'}`} />}
+          {Icon && <Icon className={`w-4 h-4 ${t.text} group-hover:scale-110 transition-transform`} />}
         </div>
       </div>
 
-      <div className={`text-2xl font-black mt-1.5 font-mono ${isUrgent ? t.count : isEmpty ? 'text-slate-400' : 'text-slate-900'}`}>
+      <div className={`text-2xl font-black mt-1.5 font-mono ${t.count}`}>
         {count}
       </div>
 
       <div className="mt-2 flex items-center justify-between gap-1.5 min-h-[20px]">
-        <span className={`text-[11px] font-semibold truncate ${isUrgent ? t.text : 'text-slate-500'}`}>
+        <span className={`text-[11px] font-semibold truncate ${t.text} opacity-80`}>
           {subtitle}
         </span>
         {isUrgent ? (

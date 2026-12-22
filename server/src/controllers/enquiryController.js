@@ -8,6 +8,7 @@ import { USER_ROLES } from '../constants/roles.js';
 import { logActivity } from '../services/auditService.js';
 import { initializeProjectWorkflow } from '../services/seedService.js';
 import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
+import { resolveProjectPriority } from '../constants/customerPriority.js';
 
 export const createEnquiry = async (req, res, next) => {
   try {
@@ -37,12 +38,14 @@ export const createEnquiry = async (req, res, next) => {
       ? Number(req.body.expectedProjectValue)
       : calculatedTotal;
 
+    const resolvedCustomerType = req.body.customerType || client.customerType;
     const enquiry = await Enquiry.create({
       ...req.body,
       ern,
       products,
       expectedProjectValue,
-      customerType: req.body.customerType || client.customerType,
+      customerType: resolvedCustomerType,
+      projectPriority: resolveProjectPriority(resolvedCustomerType, client.projectPriority),
       assignedSalesEngineer: req.user._id,
       approvalStatus: APPROVAL_STATUSES.DRAFT,
       commercialStatus: COMMERCIAL_STATUSES.IN_PROGRESS,
@@ -126,7 +129,7 @@ export const getEnquiries = async (req, res, next) => {
     const skip = (Number(page) - 1) * Number(limit);
     const total = await Enquiry.countDocuments(query);
     const enquiries = await Enquiry.find(query)
-      .populate('clientId', 'companyName clientLocation contactPerson mobile customerType')
+      .populate('clientId', 'name clientName companyName clientLocation contactPerson mobile customerType projectPriority')
       .populate('assignedSalesEngineer', 'name email')
       .sort({ createdAt: -1 })
       .skip(skip)

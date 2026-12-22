@@ -7,6 +7,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 // Pages
 import { Login } from '../pages/auth/Login';
 import { SalesDashboard } from '../pages/sales/SalesDashboard';
+import { SalesExecutionDrawings } from '../pages/sales/SalesExecutionDrawings';
 import { AdminDashboard } from '../pages/admin/AdminDashboard';
 import { ClientsList } from '../pages/sales/ClientsList';
 import { ClientForm } from '../pages/sales/ClientForm';
@@ -58,6 +59,8 @@ import { DrawingSubmissionsList } from '../pages/engineering/DrawingSubmissionsL
 import { CustomerApprovalsList } from '../pages/engineering/CustomerApprovalsList';
 import { TechnicalClarificationsList } from '../pages/engineering/TechnicalClarificationsList';
 import { ManufacturingDashboard } from '../pages/manufacturing/ManufacturingDashboard';
+import { ExecutionDashboard } from '../pages/execution/ExecutionDashboard';
+import { AssemblyDashboard } from '../pages/assembly/AssemblyDashboard';
 import { QualityDashboard } from '../pages/quality/QualityDashboard';
 import { DeliveryDashboard } from '../pages/delivery/DeliveryDashboard';
 import { InstallationDashboard } from '../pages/installation/InstallationDashboard';
@@ -78,6 +81,8 @@ export const AppRoutes = () => {
     if (user?.role === 'ADMIN') return '/admin/dashboard';
     if (user?.role === 'MANAGER') return '/manager/dashboard';
     if (user?.role === 'PO_TEAM') return '/po/tracking';
+    if (user?.role === 'EXECUTION') return '/execution/dashboard';
+    if (user?.role === 'ASSEMBLY') return '/assembly/dashboard';
     if (user?.role === 'ACCOUNTANT') return '/departments/workflow?dept=3';
     if (user?.role === 'STOCK_ADMIN') return '/inventory';
     if (user?.role === 'MANUFACTURING') return '/manufacturing/dashboard';
@@ -103,7 +108,7 @@ export const AppRoutes = () => {
       />
 
       {/* Protected Routes Layout */}
-      <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'SALES', 'PO_TEAM', 'ACCOUNTANT', 'STOCK_ADMIN', 'MANUFACTURING', 'QUALITY_TESTING', 'DELIVERY', 'INSTALLATION', 'DESIGN_ENGINEER', 'ENGINEERING_MANAGER', 'ENGINEERING_REVIEWER']} />}>
+      <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'SALES', 'PO_TEAM', 'EXECUTION', 'ASSEMBLY', 'ACCOUNTANT', 'STOCK_ADMIN', 'MANUFACTURING', 'QUALITY_TESTING', 'DELIVERY', 'INSTALLATION', 'DESIGN_ENGINEER', 'ENGINEERING_MANAGER', 'ENGINEERING_REVIEWER']} />}>
         <Route element={<MainLayout />}>
           {/* Default Root Redirect */}
           <Route path="/" element={<Navigate to={getHomeRoute()} replace />} />
@@ -118,7 +123,10 @@ export const AppRoutes = () => {
           <Route path="/stores" element={<Navigate to="/inventory" replace />} />
 
           {/* Department Workflow & Tracking Views (Accessible to all authorized roles) */}
-          <Route path="/departments/workflow" element={<DepartmentWorkflowView />} />
+          <Route
+            path="/departments/workflow"
+            element={user?.role === 'SALES' ? <Navigate to="/orders/tracking" replace /> : <DepartmentWorkflowView />}
+          />
           <Route path="/advance-payment" element={<Navigate to="/departments/workflow?dept=3" replace />} />
           <Route path="/accounts" element={<Navigate to="/departments/workflow?dept=3" replace />} />
           <Route path="/drawing" element={<Navigate to="/departments/workflow?dept=4" replace />} />
@@ -127,7 +135,8 @@ export const AppRoutes = () => {
           <Route path="/reports" element={<ReportsAnalytics />} />
 
           {/* PO Team & Execution Tracking Portal */}
-          <Route path="/po/tracking" element={<POTrackingView />} />
+          <Route path="/po/tracking" element={<POTrackingView viewMode="overview" />} />
+          <Route path="/po/execution-handoffs" element={<POTrackingView viewMode="handoffs" />} />
 
           {/* Module 2: Customer Order Management & PO Verification */}
           <Route path="/orders" element={<SalesOrdersList />} />
@@ -160,6 +169,19 @@ export const AppRoutes = () => {
             <Route path="/manager/dashboard" element={<ManagerDashboard />} />
           </Route>
 
+          {/* Execution Department */}
+          <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'EXECUTION']} />}>
+            <Route path="/execution/dashboard" element={<ExecutionDashboard viewMode="overview" />} />
+            <Route path="/execution/po-intake" element={<ExecutionDashboard viewMode="po_intake" />} />
+            <Route path="/execution/drawing-verification" element={<ExecutionDashboard viewMode="drawing_verify" />} />
+            <Route path="/execution/production" element={<ExecutionDashboard viewMode="production" />} />
+          </Route>
+
+          {/* Assembly Department */}
+          <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'ASSEMBLY']} />}>
+            <Route path="/assembly/dashboard" element={<AssemblyDashboard />} />
+          </Route>
+
           {/* Manufacturing & Production */}
           <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'MANUFACTURING', 'ACCOUNTANT', 'STOCK_ADMIN']} />}>
             <Route path="/manufacturing/dashboard" element={<ManufacturingDashboard />} />
@@ -177,14 +199,19 @@ export const AppRoutes = () => {
 
           {/* 09. Installation & Services */}
           <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'INSTALLATION', 'DELIVERY']} />}>
-            <Route path="/installation/dashboard" element={<InstallationDashboard />} />
+            <Route path="/installation/dashboard" element={<InstallationDashboard initialTab="installation" />} />
+            <Route path="/installation/services" element={<InstallationDashboard initialTab="afterSales" />} />
           </Route>
 
           {/* Universal Workflow Access & Auto-Routing based on User Role */}
           <Route
             path="/workflow"
             element={
-              user?.role === 'PO_TEAM' ? (
+              user?.role === 'ADMIN' ? (
+                <Navigate to="/admin/dashboard" replace />
+              ) : user?.role === 'MANAGER' ? (
+                <Navigate to="/manager/dashboard" replace />
+              ) : user?.role === 'PO_TEAM' ? (
                 <Navigate to="/departments/workflow?dept=2" replace />
               ) : user?.role === 'STOCK_ADMIN' ? (
                 <Navigate to="/inventory" replace />
@@ -196,13 +223,21 @@ export const AppRoutes = () => {
 
           {/* 6-Step Multi-Page Client Enquiry -> Offering -> PO Team Workflow */}
           <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'SALES', 'ACCOUNTANT']} />}>
-            <Route path="/enquiries/new" element={<WorkflowWizard />} />
+            <Route
+              path="/enquiries/new"
+              element={user?.role === 'ADMIN' ? <Navigate to="/admin/dashboard" replace /> : <WorkflowWizard />}
+            />
             <Route path="/enquiries/:id/workflow" element={<WorkflowWizard />} />
 
             {/* Sales Operations */}
             <Route path="/sales/dashboard" element={<SalesDashboard />} />
+            <Route path="/sales/execution-drawings" element={<SalesExecutionDrawings viewMode="execution" />} />
+            <Route path="/sales/qc-approved" element={<SalesExecutionDrawings viewMode="qc" />} />
             <Route path="/clients" element={<ClientsList />} />
-            <Route path="/clients/new" element={<ClientForm />} />
+            <Route
+              path="/clients/new"
+              element={user?.role === 'ADMIN' ? <Navigate to="/admin/dashboard" replace /> : <ClientForm />}
+            />
             <Route path="/clients/:id" element={<ClientProfile />} />
             <Route path="/clients/:id/edit" element={<ClientForm />} />
 

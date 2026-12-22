@@ -42,8 +42,11 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
       const writeStream = fs.createWriteStream(filePath);
       doc.pipe(writeStream);
 
-      // Helper function to render watermark on current page
+      const hasLetterpad = fs.existsSync(letterpadPath);
+
+      // Helper function to render watermark on current page (only when letterpad template is absent)
       const renderWatermark = () => {
+        if (hasLetterpad) return;
         if (fs.existsSync(watermarkPath)) {
           try {
             doc.save();
@@ -54,15 +57,12 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
         }
       };
 
-      // Helper function to render official header with SP logo and page number
-      const renderHeader = (pageNumber = 1) => {
+      // Helper function to render official header (letterpad provides SP logo & watermark)
+      const renderHeader = () => {
         renderWatermark();
+        if (hasLetterpad) return;
 
-        // Circled page number e.g. ( 1 ), ( 2 ), ( 3 )
-        doc.fillColor('#374151').fontSize(9.5).font('Times-Bold')
-           .text(`( ${pageNumber} )`, 470, 20, { align: 'right', width: 80 });
-
-        // Logo on right
+        // Logo on right (fallback only when SPSG-Letterpad.pdf is missing)
         const activeLogo = fs.existsSync(logoPath) ? logoPath : fs.existsSync(fallbackLogoPath) ? fallbackLogoPath : null;
         if (activeLogo) {
           try {
@@ -77,49 +77,89 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
         }
       };
 
-      // Helper function to render official Salem footer on every page matching reference photo
-      const renderFooter = () => {
-        const bottomY = 760;
+      // Helper function to render clean page number safely inside bottom margin (never overflows to extra pages)
+      const renderFooter = (pageNumber = 1) => {
+        if (hasLetterpad) {
+          doc.fillColor('#4B5563').fontSize(8.5).font('Times-Bold')
+             .text(`Page ${pageNumber} of 3`, 45, 742, { align: 'center', width: 505, lineBreak: false });
+          return;
+        }
+        const bottomY = 745;
         doc.fillColor('#1F2937').fontSize(9.5).font('Times-Bold')
-           .text('SKY POWER SWITCHGEARS', 45, bottomY);
-
+           .text('SKY POWER SWITCHGEARS', 45, bottomY, { lineBreak: false });
         doc.fillColor('#111827').fontSize(7.5).font('Times-Bold')
-           .text('3/97D,Sarkarkollapatty,Paaraivattam,Salem-636030.Tamil Nadu.', 45, bottomY + 12)
-           .text('GST No:33AFCFS0165B1ZL ,Mobile: 8667033968/7904209057/6381185644', 45, bottomY + 22)
-           .text('Email : sales.skypower@gmail.com', 45, bottomY + 32);
+           .text('3/97D,Sarkarkollapatty,Paaraivattam,Salem-636030.Tamil Nadu.', 45, bottomY + 12, { lineBreak: false })
+           .text('GST No:33AFCFS0165B1ZL ,Mobile: 8667033968/7904209057/6381185644 | Email: sales.skypower@gmail.com', 45, bottomY + 22, { lineBreak: false });
       };
 
       // =========================================================================
-      // PAGE 1: TECHNO-COMMERCIAL OFFER & PRICE TABLE (Image 1)
+      // PAGE 1: TECHNO-COMMERCIAL OFFER & PRICE TABLE
       // =========================================================================
       renderHeader(1);
 
       // Reference & Date Box
       const refNumber = quotation.formattedQuotationNumber
-        ? `REF: SKY/MKT/11 /${quotation.formattedQuotationNumber.replace('QT-', '')}/2026-27 -R1`
-        : 'REF: SKY/MKT/11 /00155A/2026-27 -R1';
+        ? `REF: SKY/MKT/11/${quotation.formattedQuotationNumber.replace('QT-', '')}/2026-27 -R1`
+        : 'REF: SKY/MKT/11/00155A/2026-27 -R1';
 
-      const offerDate = new Date(quotation.quotationDate || Date.now()).toLocaleDateString('en-GB', {
+      const baseDate = new Date(quotation.quotationDate || Date.now());
+      const offerDate = baseDate.toLocaleDateString('en-GB', {
         day: '2-digit',
         month: '2-digit',
         year: 'numeric'
       }).replace(/\//g, '-');
 
-      doc.fillColor('#000000').fontSize(8.5).font('Times-Bold')
-         .text(refNumber, 45, 95);
-      doc.text(`Date: ${offerDate}`, 430, 95, { align: 'right', width: 120 });
+      const validUntilObj = quotation.validUntil
+        ? new Date(quotation.validUntil)
+        : new Date(baseDate.getTime() + 7 * 24 * 60 * 60 * 1000);
+      const validUntilFormatted = validUntilObj.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      });
 
-      // Recipient (Client ID Only - Client company identity shielded)
-      let y = 125;
-      doc.fillColor('#000000').fontSize(8.5).font('Times-Roman').text('To,', 45, y);
-      y += 12;
+      doc.fillColor('#000000').fontSize(10).font('Times-Bold')
+         .text(refNumber, 45, 90);
+      doc.text(`Date: ${offerDate}`, 410, 90, { align: 'right', width: 140 });
+      doc.fillColor('#065F46').fontSize(9.5).font('Times-Bold')
+         .text(`Valid Until: ${validUntilFormatted}`, 410, 104, { align: 'right', width: 140 });
+
+      // Recipient (Full Company Name, Client ID, Address, Contact Details)
+      let y = 114;
+      doc.fillColor('#000000').fontSize(10).font('Times-Roman').text('To,', 45, y);
+      y += 14;
       const cId = resolvedClient.clientId || quotation.clientCode || 'SP-CL-CLIENT';
-      doc.fillColor('#062B59').fontSize(9).font('Times-Bold').text(`Client ID: ${cId}`, 45, y);
-      y += 18;
+      const companyName = resolvedClient.companyName || resolvedClient.name || '';
+      const clientAddr = resolvedClient.siteAddress || resolvedClient.clientLocation || '';
+      const contactLine = [
+        resolvedClient.contactPerson ? `Kind Attn: ${resolvedClient.contactPerson}` : '',
+        resolvedClient.mobile ? `Ph: ${resolvedClient.mobile}` : '',
+        resolvedClient.email ? `Email: ${resolvedClient.email}` : ''
+      ].filter(Boolean).join('  |  ');
+
+      if (companyName) {
+        doc.fillColor('#062B59').fontSize(11).font('Times-Bold').text(companyName, 45, y, { width: 505 });
+        y = doc.y + 3;
+      }
+      doc.fillColor('#1E3A5F').fontSize(10).font('Times-Bold').text(`Client ID: ${cId}`, 45, y);
+      y = doc.y + 3;
+      if (clientAddr) {
+        doc.fillColor('#1F2937').fontSize(9.5).font('Times-Roman').text(clientAddr, 45, y, { width: 505 });
+        y = doc.y + 3;
+      }
+      if (contactLine) {
+        doc.fillColor('#374151').fontSize(9.5).font('Times-Roman').text(contactLine, 45, y, { width: 505 });
+        y = doc.y + 3;
+      }
+      if (resolvedClient.gstNumber) {
+        doc.fillColor('#374151').fontSize(9.5).font('Times-Bold').text(`GSTIN: ${resolvedClient.gstNumber}`, 45, y);
+        y = doc.y + 3;
+      }
+      y += 10;
 
       // Salutation & Subject
-      doc.font('Times-Roman').text('Dear Sir,', 45, y);
-      y += 14;
+      doc.fillColor('#000000').fontSize(10).font('Times-Roman').text('Dear Sir,', 45, y);
+      y += 16;
 
       const productItems = quotation.productPricing && quotation.productPricing.length > 0
         ? quotation.productPricing
@@ -139,45 +179,45 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
 
       const subjectLine = `Sub: Offer Price for supply of ${subjectProducts} – Reg.,`;
 
-      doc.font('Times-Bold').fontSize(8.5)
+      doc.font('Times-Bold').fontSize(10)
          .text(subjectLine, 45, y, { width: 505, lineGap: 2 });
-      y = doc.y + 8;
+      y = doc.y + 10;
 
-      doc.font('Times-Roman').fontSize(8.5)
-         .text('With reference to the above, we are pleased to submit our techno commercial offer for your kind perusal', 45, y);
-      y += 20;
+      doc.font('Times-Roman').fontSize(10)
+         .text('With reference to the above, we are pleased to submit our techno commercial offer for your kind perusal', 45, y, { width: 505 });
+      y = doc.y + 14;
 
       // 1. Scope of Supply
-      doc.font('Times-Bold').fontSize(8.5).text('1.  Scope of Supply:-', 45, y);
-      y += 13;
-      doc.font('Times-Roman').fontSize(8)
+      doc.font('Times-Bold').fontSize(10).text('1.  Scope of Supply:-', 45, y);
+      y = doc.y + 4;
+      doc.font('Times-Roman').fontSize(9.5)
          .text('Our scope shall be limited to design, Manufacturing and supply of the quoted HT switchgear panels only. Erection, testing and commissioning shall not be in our scope.', 65, y, { width: 480 });
-      y += 24;
+      y = doc.y + 12;
 
       // 2. Price Basis
-      doc.font('Times-Bold').fontSize(8.5).text('2.  Price Basis:-', 45, y);
-      y += 13;
+      doc.font('Times-Bold').fontSize(10).text('2.  Price Basis:-', 45, y);
+      y = doc.y + 4;
       const priceBasisText = quotation.commercialTerms || 'Ex-Works: Salem, Tamil Nadu';
-      doc.font('Times-Roman').fontSize(8)
-         .text(priceBasisText, 65, y);
-      y += 20;
+      doc.font('Times-Roman').fontSize(9.5)
+         .text(priceBasisText, 65, y, { width: 480 });
+      y = doc.y + 12;
 
       // 3. Price Table
-      doc.font('Times-Bold').fontSize(8.5).text('3.  Price:-', 45, y);
-      y += 14;
+      doc.font('Times-Bold').fontSize(10).text('3.  Price:-', 45, y);
+      y = doc.y + 8;
 
       const tableLeft = 45;
       const colWidths = {
-        sl: 35,
-        desc: 260,
-        unitPrice: 70,
-        qty: 35,
+        sl: 38,
+        desc: 247,
+        unitPrice: 78,
+        qty: 37,
         total: 105
       };
       const tableWidth = colWidths.sl + colWidths.desc + colWidths.unitPrice + colWidths.qty + colWidths.total;
 
       // Table Header Row
-      const tableHeaderHeight = 22;
+      const tableHeaderHeight = 25;
       doc.lineWidth(1).strokeColor('#000000');
       doc.rect(tableLeft, y, tableWidth, tableHeaderHeight).stroke();
 
@@ -191,12 +231,12 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
       cx += colWidths.unitPrice;
       doc.moveTo(cx + colWidths.qty, y).lineTo(cx + colWidths.qty, y + tableHeaderHeight).stroke();
 
-      doc.fillColor('#000000').fontSize(8).font('Times-Bold');
-      doc.text('Sl.\nNo', tableLeft + 2, y + 3, { width: colWidths.sl - 4, align: 'center' });
-      doc.text('Description', tableLeft + colWidths.sl + 5, y + 6);
-      doc.text('Basic Price', tableLeft + colWidths.sl + colWidths.desc, y + 6, { width: colWidths.unitPrice, align: 'center' });
-      doc.text('Qty.', tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice, y + 6, { width: colWidths.qty, align: 'center' });
-      doc.text('Total Basic Price', tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice + colWidths.qty, y + 6, { width: colWidths.total, align: 'center' });
+      doc.fillColor('#000000').fontSize(9.5).font('Times-Bold');
+      doc.text('Sl. No', tableLeft + 1, y + 7, { width: colWidths.sl - 2, align: 'center' });
+      doc.text('Description', tableLeft + colWidths.sl + 6, y + 7);
+      doc.text('Basic Price', tableLeft + colWidths.sl + colWidths.desc, y + 7, { width: colWidths.unitPrice, align: 'center' });
+      doc.text('Qty.', tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice, y + 7, { width: colWidths.qty, align: 'center' });
+      doc.text('Total Basic Price', tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice + colWidths.qty, y + 7, { width: colWidths.total, align: 'center' });
 
       y += tableHeaderHeight;
 
@@ -206,8 +246,8 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
           `${item.productName} as per our specification and bill of materials Make (Skypower switchgears)`;
 
         // Calculate dynamic height for description
-        const textHeight = doc.heightOfString(descText, { width: colWidths.desc - 10, font: 'Times-Roman', size: 7.5 });
-        const rowHeight = Math.max(textHeight + 16, 45);
+        const textHeight = doc.heightOfString(descText, { width: colWidths.desc - 12, font: 'Times-Bold', size: 9 });
+        const rowHeight = Math.max(textHeight + 16, 40);
 
         doc.rect(tableLeft, y, tableWidth, rowHeight).stroke();
 
@@ -222,58 +262,59 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
         doc.moveTo(cx + colWidths.qty, y).lineTo(cx + colWidths.qty, y + rowHeight).stroke();
 
         const slStr = String(index + 1).padStart(2, '0');
-        doc.fillColor('#000000').fontSize(8).font('Times-Bold')
+        doc.fillColor('#000000').fontSize(9.5).font('Times-Bold')
            .text(slStr, tableLeft + 2, y + 10, { width: colWidths.sl - 4, align: 'center' });
 
-        doc.font('Times-Bold').fontSize(7.5)
-           .text(descText, tableLeft + colWidths.sl + 5, y + 8, { width: colWidths.desc - 10, lineGap: 1.5 });
+        doc.font('Times-Bold').fontSize(9)
+           .text(descText, tableLeft + colWidths.sl + 6, y + 8, { width: colWidths.desc - 12, lineGap: 1.5 });
 
         const unitRate = `Rs. ${Number(item.unitPrice || 0).toLocaleString('en-IN')}`;
-        doc.font('Times-Roman').fontSize(8)
-           .text(unitRate, tableLeft + colWidths.sl + colWidths.desc, y + 12, { width: colWidths.unitPrice, align: 'center' });
+        doc.font('Times-Roman').fontSize(9.5)
+           .text(unitRate, tableLeft + colWidths.sl + colWidths.desc, y + 10, { width: colWidths.unitPrice, align: 'center' });
 
-        doc.text(String(item.quantity || 1), tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice, y + 12, { width: colWidths.qty, align: 'center' });
+        doc.text(String(item.quantity || 1), tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice, y + 10, { width: colWidths.qty, align: 'center' });
 
         const totalRate = `Rs. ${Number(item.netAmount || item.unitPrice * item.quantity).toLocaleString('en-IN')}`;
-        doc.font('Times-Bold')
-           .text(totalRate, tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice + colWidths.qty + 5, y + 12, { width: colWidths.total - 10, align: 'right' });
+        doc.font('Times-Bold').fontSize(9.5)
+           .text(totalRate, tableLeft + colWidths.sl + colWidths.desc + colWidths.unitPrice + colWidths.qty + 5, y + 10, { width: colWidths.total - 10, align: 'right' });
 
         y += rowHeight;
       });
 
       // Sub Total Row
-      const summaryRowHeight = 18;
+      const summaryRowHeight = 22;
       doc.rect(tableLeft, y, tableWidth, summaryRowHeight).stroke();
       doc.moveTo(tableLeft + tableWidth - colWidths.total, y).lineTo(tableLeft + tableWidth - colWidths.total, y + summaryRowHeight).stroke();
-      doc.font('Times-Bold').fontSize(8)
-         .text('Sub Total', tableLeft + tableWidth - colWidths.total - 80, y + 5, { width: 75, align: 'right' })
-         .text(`Rs. ${Number(quotation.subTotal || 0).toLocaleString('en-IN')}`, tableLeft + tableWidth - colWidths.total + 5, y + 5, { width: colWidths.total - 10, align: 'right' });
+      doc.font('Times-Bold').fontSize(9.5)
+         .text('Sub Total', tableLeft + tableWidth - colWidths.total - 85, y + 6, { width: 80, align: 'right' })
+         .text(`Rs. ${Number(quotation.subTotal || 0).toLocaleString('en-IN')}`, tableLeft + tableWidth - colWidths.total + 5, y + 6, { width: colWidths.total - 10, align: 'right' });
       y += summaryRowHeight;
 
       // GST Row (18% GST / CGST 9% + SGST 9%)
       const gstLabel = quotation.taxRatePercent ? `${quotation.taxRatePercent}% GST` : '18% GST';
       doc.rect(tableLeft, y, tableWidth, summaryRowHeight).stroke();
       doc.moveTo(tableLeft + tableWidth - colWidths.total, y).lineTo(tableLeft + tableWidth - colWidths.total, y + summaryRowHeight).stroke();
-      doc.font('Times-Bold').fontSize(8)
-         .text(gstLabel, tableLeft + tableWidth - colWidths.total - 80, y + 5, { width: 75, align: 'right' })
-         .text(`Rs. ${Number(quotation.taxTotal || 0).toLocaleString('en-IN')}`, tableLeft + tableWidth - colWidths.total + 5, y + 5, { width: colWidths.total - 10, align: 'right' });
+      doc.font('Times-Bold').fontSize(9.5)
+         .text(gstLabel, tableLeft + tableWidth - colWidths.total - 85, y + 6, { width: 80, align: 'right' })
+         .text(`Rs. ${Number(quotation.taxTotal || 0).toLocaleString('en-IN')}`, tableLeft + tableWidth - colWidths.total + 5, y + 6, { width: colWidths.total - 10, align: 'right' });
       y += summaryRowHeight;
 
       // Total Row
       doc.rect(tableLeft, y, tableWidth, summaryRowHeight).stroke();
       doc.moveTo(tableLeft + tableWidth - colWidths.total, y).lineTo(tableLeft + tableWidth - colWidths.total, y + summaryRowHeight).stroke();
-      doc.font('Times-Bold').fontSize(8.5)
-         .text('Total', tableLeft + tableWidth - colWidths.total - 80, y + 5, { width: 75, align: 'right' })
-         .text(`Rs. ${Number(quotation.finalQuotationValue || 0).toLocaleString('en-IN')}`, tableLeft + tableWidth - colWidths.total + 5, y + 5, { width: colWidths.total - 10, align: 'right' });
+      doc.font('Times-Bold').fontSize(10)
+         .text('Total', tableLeft + tableWidth - colWidths.total - 85, y + 6, { width: 80, align: 'right' })
+         .text(`Rs. ${Number(quotation.finalQuotationValue || 0).toLocaleString('en-IN')}`, tableLeft + tableWidth - colWidths.total + 5, y + 6, { width: colWidths.total - 10, align: 'right' });
       y += summaryRowHeight;
 
       // Amount in Words Row
       const inWords = numberToWords(quotation.finalQuotationValue || 0);
-      doc.rect(tableLeft, y, tableWidth, summaryRowHeight + 4).stroke();
-      doc.font('Times-Bold').fontSize(8)
+      const wordsHeight = Math.max(doc.heightOfString(`Amount in Words: ${inWords}`, { width: tableWidth - 16, font: 'Times-Bold', size: 9.5 }) + 12, 24);
+      doc.rect(tableLeft, y, tableWidth, wordsHeight).stroke();
+      doc.font('Times-Bold').fontSize(9.5)
          .text(`Amount in Words: ${inWords}`, tableLeft + 8, y + 6, { width: tableWidth - 16 });
 
-      renderFooter();
+      renderFooter(1);
 
       // =========================================================================
       // PAGE 2: COMMERCIAL TERMS AND CONDITIONS (Image 2)
@@ -281,23 +322,23 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
       doc.addPage();
       renderHeader(2);
 
-      y = 100;
-      doc.fillColor('#000000').fontSize(8.5).font('Times-Roman');
+      y = 95;
+      doc.fillColor('#000000').fontSize(10).font('Times-Roman');
 
       // 4. Sales Tax
-      doc.font('Times-Bold').text('4.  Sales Tax:- ', 45, y, { continued: true })
-         .font('Times-Roman').text('GST @18% extra at actual.');
-      y += 20;
+      doc.font('Times-Bold').fontSize(10).text('4.  Sales Tax:- ', 45, y, { continued: true })
+         .font('Times-Roman').text('GST @18% extra at actual.', { width: 505 });
+      y = doc.y + 12;
 
       // 5. Freight & Transit Insurance
-      doc.font('Times-Bold').text('5.  Freight & Transit Insurance: ', 45, y, { continued: true })
-         .font('Times-Roman').text(quotation.freightAndInsurance ? `Rs. ${Number(quotation.freightAndInsurance).toLocaleString('en-IN')} (Up and Down)` : 'Extra at actual / Client Own Transport.');
-      y += 20;
+      doc.font('Times-Bold').fontSize(10).text('5.  Freight & Transit Insurance: ', 45, y, { continued: true })
+         .font('Times-Roman').text(quotation.freightAndInsurance ? `Rs. ${Number(quotation.freightAndInsurance).toLocaleString('en-IN')} (Up and Down)` : 'Extra at actual / Client Own Transport.', { width: 505 });
+      y = doc.y + 12;
 
       // 6. Payment Terms
-      doc.font('Times-Bold').text('6.  Payment Terms: ', 45, y, { continued: true })
-         .font('Times-Roman').text(quotation.paymentTerms || '50% as advance along with your valued purchase order and balance 50% against proforma Invoice after inspection and before dispatch.', { width: 495 });
-      y += 26;
+      doc.font('Times-Bold').fontSize(10).text('6.  Payment Terms: ', 45, y, { continued: true })
+         .font('Times-Roman').text(quotation.paymentTerms || '50% as advance along with your valued purchase order and balance 50% against proforma Invoice after inspection and before dispatch.', { width: 505 });
+      y = doc.y + 12;
 
       // 7. Delivery
       const deliveryWeeks = quotation.deliveryWeeks || quotation.commercialPricing?.deliveryWeeks || 6;
@@ -307,35 +348,35 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
       if (targetDateFormatted && !deliveryText.includes(targetDateFormatted)) {
         deliveryText = `${deliveryText} (Committed Target Delivery Date: ${targetDateFormatted})`;
       }
-      doc.font('Times-Bold').text('7.  Delivery: ', 45, y, { continued: true })
-         .font('Times-Roman').text(deliveryText, { width: 495 });
-      y += 26;
+      doc.font('Times-Bold').fontSize(10).text('7.  Delivery: ', 45, y, { continued: true })
+         .font('Times-Roman').text(deliveryText, { width: 505 });
+      y = doc.y + 12;
 
       // 8. Warranty
-      doc.font('Times-Bold').text('8.  Warranty: ', 45, y, { continued: true })
-         .font('Times-Roman').text(quotation.warrantyTerms || 'We offer a warranty period of 18 Months from the date of dispatch or 12 Months from the date of commissioning whichever is earlier', { width: 495 });
-      y += 26;
+      doc.font('Times-Bold').fontSize(10).text('8.  Warranty: ', 45, y, { continued: true })
+         .font('Times-Roman').text(quotation.warrantyTerms || 'We offer a warranty period of 18 Months from the date of dispatch or 12 Months from the date of commissioning whichever is earlier', { width: 505 });
+      y = doc.y + 12;
 
       // 9. Inspection & Testing
-      doc.font('Times-Bold').text('9.  Inspection & Testing: ', 45, y, { continued: true })
-         .font('Times-Roman').text('Routine tests are carried out according to our standard practice as an essential internal process of quality assurance and could be witnessed by your engineer / representative', { width: 495 });
-      y += 26;
+      doc.font('Times-Bold').fontSize(10).text('9.  Inspection & Testing: ', 45, y, { continued: true })
+         .font('Times-Roman').text('Routine tests are carried out according to our standard practice as an essential internal process of quality assurance and could be witnessed by your engineer / representative', { width: 505 });
+      y = doc.y + 12;
 
       // 10. Supervision of commissioning
-      doc.font('Times-Bold').text('10. Supervision of commissioning: ', 45, y, { continued: true })
-         .font('Times-Roman').text('a time, we will depute our engineer for supervision of commissioning of equipment in our cost. Charges and terms of deputing our engineer would be finalized during negotiations if required more than a time.', { width: 495 });
-      y += 32;
+      doc.font('Times-Bold').fontSize(10).text('10. Supervision of commissioning: ', 45, y, { continued: true })
+         .font('Times-Roman').text('a time, we will depute our engineer for supervision of commissioning of equipment in our cost. Charges and terms of deputing our engineer would be finalized during negotiations if required more than a time.', { width: 505 });
+      y = doc.y + 12;
 
       // 11. Cancellation / Suspension of order
-      doc.font('Times-Bold').text('11. Cancellation / Suspension of order: ', 45, y, { continued: true })
-         .font('Times-Roman').text('In case of cancellation / suspension of order by purchaser, we shall be compensated to the extent of 20% of the order value of the equipment so supplied till the date of the cancellation, whichever is earlier; in addition to the cost of any material or equipment already procured by us by the date of suspension / cancellation of order and any of its liability towards our suppliers / contractors.', { width: 495 });
-      y += 42;
+      doc.font('Times-Bold').fontSize(10).text('11. Cancellation / Suspension of order: ', 45, y, { continued: true })
+         .font('Times-Roman').text('In case of cancellation / suspension of order by purchaser, we shall be compensated to the extent of 20% of the order value of the equipment so supplied till the date of the cancellation, whichever is earlier; in addition to the cost of any material or equipment already procured by us by the date of suspension / cancellation of order and any of its liability towards our suppliers / contractors.', { width: 505 });
+      y = doc.y + 12;
 
       // 12. Validity
-      doc.font('Times-Bold').text('12. Validity: ', 45, y, { continued: true })
-         .font('Times-Roman').text('The above price & Terms are valid for 7 calendar days from the date of this offer. Hence, request you to get revalidated price, if finalized after the validity.', { width: 495 });
+      doc.font('Times-Bold').fontSize(10).text('12. Validity: ', 45, y, { continued: true })
+         .font('Times-Roman').text(`The above price & Terms are valid for 7 calendar days from the date of this offer (Valid until ${validUntilFormatted} — Active Commercial Term). Hence, request you to get revalidated price, if finalized after the validity.`, { width: 505 });
 
-      renderFooter();
+      renderFooter(2);
 
       // =========================================================================
       // PAGE 3: ACCEPTANCE & SIGN-OFF (Image 3)
@@ -344,15 +385,15 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
       renderHeader(3);
 
       y = 120;
-      doc.fillColor('#000000').fontSize(8.5).font('Times-Roman')
-         .text('We hope you will find our offer in line with your requirement and will be glad to receive your acceptance which will have our best attention. However in case you require any clarification please inform us which will be attended to promptly.', 45, y, { width: 495, lineGap: 2 });
-      y += 45;
+      doc.fillColor('#000000').fontSize(10.5).font('Times-Roman')
+         .text('We hope you will find our offer in line with your requirement and will be glad to receive your acceptance which will have our best attention. However in case you require any clarification please inform us which will be attended to promptly.', 45, y, { width: 505, lineGap: 3 });
+      y = doc.y + 24;
 
-      doc.font('Times-Roman').text('Thanking you', 45, y);
-      y += 18;
+      doc.font('Times-Roman').fontSize(10.5).text('Thanking you', 45, y);
+      y += 20;
       doc.text('Yours faithfully,', 45, y);
-      y += 14;
-      doc.font('Times-Bold').text('For Sky Power Switchgears', 45, y);
+      y += 16;
+      doc.font('Times-Bold').fontSize(10.5).text('For Sky Power Switchgears', 45, y);
       y += 25;
 
       // Stamp & Seal Graphic
@@ -379,7 +420,7 @@ export const generateQuotationPDF = async (quotation, client, companyProfile = {
       y += 14;
       doc.font('Times-Roman').text('Mobile : +91 6380301817', 45, y);
 
-      renderFooter();
+      renderFooter(3);
 
       doc.end();
 

@@ -28,6 +28,15 @@ export const StatusBadge = ({ status, className = '' }) => {
         dot: 'bg-blue-500'
       };
       break;
+    case 'Pending Gate':
+      style = {
+        bg: 'bg-amber-50',
+        text: 'text-amber-800 font-semibold',
+        border: 'border-amber-200',
+        dot: 'bg-amber-500'
+      };
+      break;
+    case 'Returned':
     case 'Returned for Correction':
       style = {
         bg: 'bg-orange-50',

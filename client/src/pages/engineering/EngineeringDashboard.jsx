@@ -31,7 +31,6 @@ export const EngineeringDashboard = () => {
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [seeding, setSeeding] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
   const [activePendingTab, setActivePendingTab] = useState('internalReviews');
@@ -72,20 +71,6 @@ export const EngineeringDashboard = () => {
   useEffect(() => {
     fetchStats();
   }, []);
-
-  const handleSeedSamples = async () => {
-    try {
-      setSeeding(true);
-      const res = await api.post('/engineering/seed-samples');
-      if (res.success) {
-        await fetchStats();
-      }
-    } catch (err) {
-      alert('Could not seed engineering samples: ' + err.message);
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   const kpis = stats?.kpis || {
     totalProjects: 0,
@@ -169,23 +154,11 @@ export const EngineeringDashboard = () => {
             disabled={syncing || loading}
             onClick={handleSyncOrders}
             className="inline-flex items-center px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs transition-colors"
-            title="Import active confirmed sales orders into engineering projects"
+            title="Import jobs forwarded by Execution Dept into Engineering"
           >
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${syncing ? 'animate-spin' : ''}`} />
-            <span>{syncing ? 'Syncing...' : 'Sync From Sales Orders'}</span>
+            <span>{syncing ? 'Syncing...' : 'Sync Execution Jobs'}</span>
           </button>
-
-          {kpis.totalProjects === 0 && (
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={handleSeedSamples}
-              className="inline-flex items-center px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors"
-            >
-              <Cpu className="w-4 h-4 mr-1.5" />
-              {seeding ? 'Seeding...' : 'Seed Sample Projects'}
-            </button>
-          )}
 
           <Link
             to="/engineering/projects"
@@ -238,6 +211,7 @@ export const EngineeringDashboard = () => {
           icon={ShieldCheck}
           needsAction={kpis.internalReviewPending > 0}
           actionHint="Review pending drawings"
+          to="/engineering/projects"
         />
         <ActionKpiCard
           title="SUB PENDING"
@@ -247,6 +221,7 @@ export const EngineeringDashboard = () => {
           icon={Send}
           needsAction={kpis.customerSubmissionPending > 0}
           actionHint="Submit to customer"
+          to="/engineering/projects"
         />
         <ActionKpiCard
           title="CUST REVIEW"
@@ -256,6 +231,7 @@ export const EngineeringDashboard = () => {
           icon={Clock}
           needsAction={kpis.customerApprovalPending > 0}
           actionHint="Awaiting customer response"
+          to="/engineering/projects"
         />
         <ActionKpiCard
           title="REVISION REQ"
@@ -265,6 +241,7 @@ export const EngineeringDashboard = () => {
           icon={RotateCcw}
           needsAction={kpis.revisionRequired > 0}
           actionHint="Fix revision requests"
+          to="/engineering/projects?status=Revision In Progress"
         />
         <ActionKpiCard
           title="APPROVED"
@@ -273,6 +250,7 @@ export const EngineeringDashboard = () => {
           tone="emerald"
           icon={CheckCircle2}
           needsAction={false}
+          to="/engineering/projects?status=Fully Approved"
         />
         <ActionKpiCard
           title="DELAYED"
@@ -282,6 +260,7 @@ export const EngineeringDashboard = () => {
           icon={AlertTriangle}
           needsAction={kpis.delayedProjects > 0}
           actionHint="Resolve overdue projects"
+          to="/engineering/projects"
         />
       </div>
 
@@ -381,7 +360,7 @@ export const EngineeringDashboard = () => {
                 {projectOverview.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-slate-400">
-                      No engineering projects found. Click "Sync From Sales Orders" above to import confirmed orders into engineering.
+                      No engineering jobs found. Jobs will appear here once verified &amp; forwarded by Execution Dept.
                     </td>
                   </tr>
                 ) : (
@@ -392,7 +371,12 @@ export const EngineeringDashboard = () => {
                       className="hover:bg-slate-50/80 cursor-pointer transition-colors"
                     >
                       <td className="py-3 px-3 font-mono font-bold text-blue-700">
-                        {p.projectNumber}
+                        <div>{p.projectNumber}</div>
+                        {p.jobId && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">
+                            {p.jobId}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <div className="font-bold text-slate-900 truncate max-w-[170px]">

@@ -59,8 +59,19 @@ api.interceptors.request.use(
  */
 api.interceptors.response.use(
   (response) => response.data,
-  (error) => {
-    if (error.response?.status === 401) {
+  async (error) => {
+    const config = error.config;
+    const status = error.response?.status;
+    const isTransientProxyError =
+      !error.response || status === 502 || status === 503 || status === 504;
+
+    if (config && isTransientProxyError && (config._retryCount || 0) < 2) {
+      config._retryCount = (config._retryCount || 0) + 1;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      return api(config);
+    }
+
+    if (status === 401) {
       localStorage.removeItem('erp_token');
       localStorage.removeItem('erp_user');
       if (window.location.pathname !== '/login') {

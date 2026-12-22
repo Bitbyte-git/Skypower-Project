@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import api from '../api/client';
 import { numberToWords } from '../utils/numberToWords';
+import { getPriorityForCustomerType } from '../constants/customerPriority';
 
 const WorkflowContext = createContext(null);
 
@@ -28,7 +29,8 @@ export const WorkflowProvider = ({ children, initialEnquiryId = null }) => {
     _id: '',
     clientId: '',
     companyName: '',
-    customerType: 'Contractor',
+    customerType: 'Firm',
+    projectPriority: 100,
     contactPerson: '',
     mobile: '',
     email: '',
@@ -159,7 +161,8 @@ export const WorkflowProvider = ({ children, initialEnquiryId = null }) => {
             _id: eq.clientId._id,
             clientId: eq.clientCustomId || eq.clientId.clientId || 'SP-CL-2026-0001',
             companyName: eq.clientId.companyName || '',
-            customerType: eq.clientId.customerType || 'Contractor',
+            customerType: eq.clientId.customerType || 'Firm',
+            projectPriority: getPriorityForCustomerType(eq.clientId.customerType, eq.clientId.projectPriority ?? eq.projectPriority),
             contactPerson: eq.clientId.contactPerson || '',
             mobile: eq.clientId.mobile || '',
             email: eq.clientId.email || '',
@@ -241,6 +244,7 @@ export const WorkflowProvider = ({ children, initialEnquiryId = null }) => {
           clientName: res.client.clientName || res.client.name || '',
           companyName: res.client.companyName,
           customerType: res.client.customerType,
+          projectPriority: getPriorityForCustomerType(res.client.customerType, res.client.projectPriority),
           contactPerson: res.client.contactPerson,
           mobile: res.client.mobile,
           email: res.client.email || '',

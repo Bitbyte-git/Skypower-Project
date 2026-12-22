@@ -49,9 +49,10 @@ export const QuotationBuilder = () => {
       }
 
       try {
-        const [enqRes, settingsRes] = await Promise.all([
+        const [enqRes, settingsRes, poRes] = await Promise.all([
           api.get(`/enquiries/${enquiryId}`),
-          api.get('/settings')
+          api.get('/settings'),
+          api.get('/workflow/po-tracking').catch(() => ({ success: false }))
         ]);
 
         if (enqRes.success && enqRes.enquiry) {
@@ -64,9 +65,18 @@ export const QuotationBuilder = () => {
 
           setEnquiry(enq);
 
-          // Populate pricing line items from enquiry products
-          const items = (enq.products || []).map((p) => {
-            const unitRate = p.basicPrice || p.estimatedUnitValue || 315000;
+          const linkedPO = poRes.success
+            ? (poRes.pos || []).find((p) => String(p.enquiryId) === String(enq._id))
+            : null;
+          const verifiedItems = linkedPO?.poVerifiedItems || [];
+
+          // Populate pricing line items from PO-verified current inventory prices (if available) or enquiry products
+          const items = (enq.products || []).map((p, idx) => {
+            const poVerifiedRate = verifiedItems[idx]?.currentInventoryPrice;
+            const unitRate =
+              poVerifiedRate !== undefined && poVerifiedRate !== null && Number(poVerifiedRate) > 0
+                ? Number(poVerifiedRate)
+                : p.basicPrice || p.estimatedUnitValue || 315000;
             const qty = p.quantity || 1;
             return {
               productId: p._id,

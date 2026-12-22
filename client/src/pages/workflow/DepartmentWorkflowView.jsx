@@ -41,14 +41,14 @@ import { ActionKpiCard } from '../../components/ActionKpiCard';
 const DEPARTMENTS = [
   { sequence: 1, code: 'SALES', name: 'Sales & Marketing', canViewClient: true, canViewCommercial: true },
   { sequence: 2, code: 'PO_TEAM', name: 'PO Team', canViewClient: false, canViewCommercial: false },
-  { sequence: 3, code: 'ACCOUNTANT', name: 'Advance Payment', canViewClient: true, canViewCommercial: true },
-  { sequence: 4, code: 'DRAWING', name: 'Drawing / Order Acknowledgement', canViewClient: false, canViewCommercial: false },
-  { sequence: 5, code: 'CT_PT', name: 'CT & PT', canViewClient: false, canViewCommercial: false },
-  { sequence: 6, code: 'FABRICATION', name: 'Fabrication', canViewClient: false, canViewCommercial: false },
-  { sequence: 7, code: 'METERING_DOOR', name: 'Metering Door', canViewClient: false, canViewCommercial: false },
-  { sequence: 8, code: 'TESTING', name: 'Testing', canViewClient: false, canViewCommercial: false },
-  { sequence: 9, code: 'DELIVERY', name: 'Delivery', canViewClient: false, canViewCommercial: false },
-  { sequence: 10, code: 'INSTALLATION', name: 'Installation', canViewClient: false, canViewCommercial: false }
+  { sequence: 3, code: 'EXECUTION', name: 'Execution Department', canViewClient: false, canViewCommercial: false },
+  { sequence: 4, code: 'DRAWING', name: 'Drawing Engineer', canViewClient: false, canViewCommercial: false },
+  { sequence: 5, code: 'PO_MATERIAL_LIST', name: 'PO Material List & Execution', canViewClient: false, canViewCommercial: false },
+  { sequence: 6, code: 'ASSEMBLY', name: 'Assembly Department', canViewClient: false, canViewCommercial: false },
+  { sequence: 7, code: 'QUALITY_TESTING', name: 'Quality & Testing', canViewClient: false, canViewCommercial: false },
+  { sequence: 8, code: 'SALES_HANDOVER', name: 'Sales QC Handover', canViewClient: true, canViewCommercial: false },
+  { sequence: 9, code: 'INSTALLATION', name: 'Installation', canViewClient: false, canViewCommercial: false },
+  { sequence: 10, code: 'SERVICES', name: 'Services & Warranty (AMC)', canViewClient: false, canViewCommercial: false }
 ];
 
 export const DepartmentWorkflowView = () => {
@@ -880,6 +880,11 @@ export const DepartmentWorkflowView = () => {
                       {/* Tracking ID & ERN */}
                       <td className="py-3.5 px-4 align-top">
                         <div className="space-y-1">
+                          {(w.jobId || enq.jobId) && (
+                            <span className="inline-block px-2 py-0.5 rounded bg-slate-900 text-white font-mono font-black text-[10px]">
+                              {w.jobId || enq.jobId}
+                            </span>
+                          )}
                           <span className="font-black text-slate-900 tracking-tight text-xs block">
                             {w.projectTrackingId}
                           </span>
@@ -972,7 +977,9 @@ export const DepartmentWorkflowView = () => {
                             {currentApp?.status || 'Waiting'}
                           </span>
                           <p className="text-[10px] text-slate-800 font-bold">
-                            Stage {w.currentDepartmentSequence}/10 &bull; {w.currentDepartmentCode}
+                            {w.currentDepartmentCode === 'EXECUTION'
+                              ? `Execution Dept (${w.executionDetails?.status || 'Pending Execution'})`
+                              : `Stage ${w.currentDepartmentSequence}/10 • ${w.currentDepartmentCode}`}
                           </p>
                           <p className="text-[10px] text-slate-500 font-medium">
                             {w.overallStatus}

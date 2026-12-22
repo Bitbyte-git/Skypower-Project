@@ -133,11 +133,12 @@ const WizardContent = () => {
 export const WorkflowWizard = () => {
   const [searchParams] = useSearchParams();
   const enquiryId = searchParams.get('enquiryId') || searchParams.get('id') || '';
+  const mode = searchParams.get('mode') || '';
 
   return (
-    // key forces a full remount when switching between new workflow vs loading an existing enquiry,
-    // which guarantees useState([]) re-runs and no stale products from a previous session appear.
-    <WorkflowProvider key={enquiryId || 'new'} initialEnquiryId={enquiryId || null}>
+    // key forces a full remount when switching between new workflow, mode, or loading an existing enquiry,
+    // which guarantees useState([]) re-runs and opens cleanly on Step 1.
+    <WorkflowProvider key={`${enquiryId || 'new'}-${mode}`} initialEnquiryId={enquiryId || null}>
       <WizardContent />
     </WorkflowProvider>
   );

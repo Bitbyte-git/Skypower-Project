@@ -220,9 +220,30 @@ export const syncEngineeringProjectForOrder = async (orderOrId, user = null) => 
 /**
  * Sync all active Sales Orders into Engineering Projects
  */
+const EXECUTION_CLEARED_WF_FILTER = {
+  $or: [
+    { currentDepartmentSequence: { $gte: 4 } },
+    { 'executionDetails.status': 'Cleared' }
+  ]
+};
+
+async function getEligibleEngineeringContext() {
+  const workflows = await ProjectWorkflow.find(EXECUTION_CLEARED_WF_FILTER).lean();
+  const enquiryIds = workflows.map((w) => w.enquiryId).filter(Boolean);
+  if (enquiryIds.length === 0) {
+    return { workflows: [], enquiryIds: [], salesOrderIds: [] };
+  }
+  const salesOrderIds = await SalesOrder.find({
+    enquiryId: { $in: enquiryIds },
+    status: { $nin: ['Cancelled', 'On Hold'] }
+  }).distinct('_id');
+  return { workflows, enquiryIds, salesOrderIds };
+}
+
 export const syncEngineeringOrdersController = async (req, res) => {
   try {
-    const orders = await SalesOrder.find().populate('clientId enquiryId');
+    const { salesOrderIds } = await getEligibleEngineeringContext();
+    const orders = await SalesOrder.find({ _id: { $in: salesOrderIds } }).populate('clientId enquiryId');
     const synced = [];
     for (const order of orders) {
       const existing = await EngineeringProject.findOne({ salesOrderId: order._id });
@@ -233,7 +254,7 @@ export const syncEngineeringOrdersController = async (req, res) => {
     }
     return res.status(200).json({
       success: true,
-      message: `Successfully synchronized ${synced.length} order(s) into Engineering Projects.`,
+      message: `Successfully synchronized ${synced.length} Execution-cleared job(s) into Engineering Projects.`,
       syncedCount: synced.length,
       synced
     });
@@ -255,12 +276,8 @@ async function autoSyncMissingEngineeringProjects(user) {
   }
   const existingIds = await EngineeringProject.distinct('salesOrderId');
 
-  // Stage >= 3 means PO Team has cleared the project (now at Advance Payment or beyond).
-  // Engineering can start preparation as soon as PO is cleared — no need to wait for payment.
-  const clearedWfs = await ProjectWorkflow.find({
-    currentDepartmentSequence: { $gte: 3 }
-  }).select('enquiryId').lean();
-  const eligibleEnqIds = clearedWfs.map((w) => w.enquiryId).filter(Boolean);
+  // Stage >= 4 (DRAWING) or executionDetails.status === 'Cleared' means Execution Dept has verified and sent the job.
+  const { enquiryIds: eligibleEnqIds } = await getEligibleEngineeringContext();
   if (eligibleEnqIds.length === 0) return false;
 
   const missingOrders = await SalesOrder.find({
@@ -279,24 +296,26 @@ export const getEngineeringDashboardStats = async (req, res) => {
   try {
     await autoSyncMissingEngineeringProjects(req.user);
 
-    // Exclude Engineering Projects whose linked SalesOrder is Cancelled or On Hold
-    const cancelledSoIds = await SalesOrder.find({ status: { $in: ['Cancelled', 'On Hold'] } }).distinct('_id');
+    const { workflows, salesOrderIds } = await getEligibleEngineeringContext();
 
-    const projects = await EngineeringProject.find({ salesOrderId: { $nin: cancelledSoIds } })
+    const projects = await EngineeringProject.find({ salesOrderId: { $in: salesOrderIds } })
       .populate('salesOrderId', 'enquiryId orderNumber status')
       .sort({ updatedAt: -1 });
 
-    const [drawings, submissions, clarifications, workflows] = await Promise.all([
-      EngineeringDrawing.find(),
-      DrawingSubmission.find().sort({ submissionDate: -1 }),
-      TechnicalClarification.find({ status: { $nin: ['Resolved', 'Closed'] } }).sort({ dueDate: 1 }),
-      ProjectWorkflow.find().lean()
+    const projectIds = projects.map((p) => p._id);
+
+    const [drawings, submissions, clarifications] = await Promise.all([
+      EngineeringDrawing.find({ projectId: { $in: projectIds } }),
+      DrawingSubmission.find({ projectId: { $in: projectIds } }).sort({ submissionDate: -1 }),
+      TechnicalClarification.find({ projectId: { $in: projectIds }, status: { $nin: ['Resolved', 'Closed'] } }).sort({ dueDate: 1 })
     ]);
 
     const totalProjects = projects.length;
     // Use real ProjectWorkflow drawing statuses if no manual EngineeringDrawing records exist
     const wfPendingUpload = workflows.filter((w) => !w.drawingOADetails?.drawingPdfUrl).length;
-    const wfPendingAdmin = workflows.filter((w) => w.drawingOADetails?.adminVerificationStatus === 'Pending Admin Verification').length;
+    const wfPendingAdmin = workflows.filter((w) =>
+      ['Pending Execution Verification', 'Pending Admin Verification'].includes(w.drawingOADetails?.adminVerificationStatus)
+    ).length;
     const wfRevision = workflows.filter((w) => w.drawingOADetails?.adminVerificationStatus === 'Revision Required').length;
     const wfApproved = workflows.filter((w) =>
       ['Verified & Approved', 'Sent to Stock Admin'].includes(w.drawingOADetails?.adminVerificationStatus)
@@ -360,6 +379,7 @@ export const getEngineeringDashboardStats = async (req, res) => {
 
       return {
         _id: p._id,
+        jobId: wf?.jobId || '',
         projectNumber: p.projectNumber,
         salesOrderId: p.salesOrderId?._id || p.salesOrderId,
         orderNumber: p.orderNumber,
@@ -465,12 +485,11 @@ export const getAllEngineeringProjects = async (req, res) => {
   try {
     await autoSyncMissingEngineeringProjects(req.user);
 
-    // Exclude Engineering Projects whose linked SalesOrder is Cancelled or On Hold
-    const cancelledSoIds = await SalesOrder.find({ status: { $in: ['Cancelled', 'On Hold'] } }).distinct('_id');
+    const { salesOrderIds } = await getEligibleEngineeringContext();
 
     const { status, priority, search, limit = 50, page = 1 } = req.query;
 
-    const query = { salesOrderId: { $nin: cancelledSoIds } };
+    const query = { salesOrderId: { $in: salesOrderIds } };
     if (status && status !== 'ALL') {
       query.status = status;
     }
@@ -765,7 +784,7 @@ export const getEngineeringProjectById = async (req, res) => {
       DrawingSubmission.find({ projectId: project._id }).sort({ submissionDate: -1 }),
       TechnicalClarification.find({ projectId: project._id }).sort({ createdAt: -1 }),
       enqId
-        ? ProjectWorkflow.findOne({ enquiryId: enqId }).populate('enquiryId', 'ern quotationPdfUrl attachments products projectDetails technicalNotes enquiryRemarks poDetails')
+        ? ProjectWorkflow.findOne({ enquiryId: enqId }).populate('enquiryId', 'ern jobId quotationPdfUrl attachments products projectDetails technicalNotes enquiryRemarks poDetails')
         : Promise.resolve(null),
       enqId ? Enquiry.findById(enqId).lean() : Promise.resolve(null),
       enqId ? PurchaseOrder.findOne({ enquiryId: enqId }).lean() : Promise.resolve(null)
@@ -915,8 +934,17 @@ export const getAllDrawings = async (req, res) => {
   try {
     const { projectId, drawingType, status, assignedEngineer, search, limit = 100, page = 1 } = req.query;
 
-    const query = {};
-    if (projectId) query.projectId = projectId;
+    const { salesOrderIds } = await getEligibleEngineeringContext();
+    const eligibleProjectIds = await EngineeringProject.find({ salesOrderId: { $in: salesOrderIds } }).distinct('_id');
+
+    const query = {
+      projectId: projectId
+        ? (eligibleProjectIds.some((id) => String(id) === String(projectId)) ? projectId : null)
+        : { $in: eligibleProjectIds }
+    };
+    if (query.projectId === null) {
+      return res.status(200).json({ success: true, drawings: [], total: 0, page: Number(page), totalPages: 0 });
+    }
     if (drawingType && drawingType !== 'ALL') query.drawingType = drawingType;
     if (status && status !== 'ALL') query.status = status;
     if (assignedEngineer) query.assignedEngineer = assignedEngineer;

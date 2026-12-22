@@ -70,12 +70,8 @@ export async function downloadEnquiryPDF(enquiryData) {
   // Client Details
   const rawClient = enquiryData.clientId || enquiryData.client || {};
   const client = typeof rawClient === 'object' ? rawClient : {};
-  const companyName =
-    client.companyName ||
-    client.clientName ||
-    client.name ||
-    enquiryData.clientName ||
-    '';
+  const clientName = client.name || client.clientName || enquiryData.clientName || '';
+  const companyName = client.companyName || '';
   const contactPerson = client.contactPerson || '';
   const contactPhone = client.mobile || client.officePhone || '';
   const contactEmail = client.email || '';
@@ -210,7 +206,7 @@ export async function downloadEnquiryPDF(enquiryData) {
   const priceTableBody = [
     // Header
     [
-      { text: 'Sl.\nNo', bold: true, fontSize: 8.5, alignment: 'center' },
+      { text: 'Sl. No', bold: true, fontSize: 8.5, alignment: 'center' },
       { text: 'Description', bold: true, fontSize: 8.5, alignment: 'left' },
       { text: 'Basic Price', bold: true, fontSize: 8.5, alignment: 'center' },
       { text: 'Qty.', bold: true, fontSize: 8.5, alignment: 'center' },
@@ -279,24 +275,17 @@ export async function downloadEnquiryPDF(enquiryData) {
   const docDefinition = {
     pageSize: 'A4',
     pageOrientation: 'portrait',
-    pageMargins: [42, 85, 42, 80],
+    pageMargins: [42, 82, 42, 102],
 
-    // Header: Prints circled page indicator at top right; SPSG-Letterpad underlay provides SP logo
-    header: function (currentPage) {
+    // Footer: Clean centered page indicator well above the SPSG-Letterpad address footer
+    footer: function (currentPage, pageCount) {
       return {
-        margin: [42, 22, 42, 0],
-        columns: [
-          { text: '', width: '*' },
-          {
-            text: `( ${currentPage} )`,
-            fontSize: 9.5,
-            bold: true,
-            color: '#374151',
-            alignment: 'right',
-            width: 80,
-            margin: [0, 0, 8, 0]
-          }
-        ]
+        margin: [42, 0, 42, 0],
+        text: `Page ${currentPage} of ${pageCount}`,
+        fontSize: 8,
+        bold: true,
+        color: '#4B5563',
+        alignment: 'center'
       };
     },
 
@@ -308,7 +297,7 @@ export async function downloadEnquiryPDF(enquiryData) {
         columns: [
           {
             stack: [
-              { text: `REF: ${refCode}`, fontSize: 8.5, bold: true, color: '#000000' },
+              { text: `REF: ${String(refCode).replace(/\s+\//g, '/')}`, fontSize: 8.5, bold: true, color: '#000000' },
               { text: `Client ID: ${clientIdTag}  |  Version: ${versionTag}`, fontSize: 8, bold: true, color: '#1E3A5F', margin: [0, 2, 0, 0] }
             ]
           },
@@ -320,19 +309,22 @@ export async function downloadEnquiryPDF(enquiryData) {
             color: '#000000'
           }
         ],
-        margin: [0, 5, 0, 16]
+        margin: [0, 2, 0, 8]
       },
 
       // Recipient (Full Client & Company Details)
       {
         stack: [
           { text: 'To,', fontSize: 8.5, color: '#000000' },
-          ...(companyName && companyName !== '*** CONFIDENTIAL CLIENT ***'
-            ? [{ text: companyName, fontSize: 9.5, bold: true, color: '#062B59', margin: [0, 2, 0, 0] }]
+          ...(clientName && clientName !== '*** CONFIDENTIAL CLIENT ***'
+            ? [{ text: clientName, fontSize: 9.5, bold: true, color: '#062B59', margin: [0, 1, 0, 0] }]
             : []),
-          { text: `Client ID: ${clientIdTag}`, fontSize: 8, bold: true, color: '#1E3A5F', margin: [0, 2, 0, 0] },
+          ...(companyName && companyName !== '*** CONFIDENTIAL CLIENT ***' && companyName !== clientName
+            ? [{ text: companyName, fontSize: 9, bold: true, color: '#1E3A5F', margin: [0, 1, 0, 0] }]
+            : []),
+          { text: `Client ID: ${clientIdTag}`, fontSize: 8, bold: true, color: '#1E3A5F', margin: [0, 1, 0, 0] },
           ...(siteAddress
-            ? [{ text: siteAddress, fontSize: 8, color: '#1F2937', margin: [0, 2, 0, 0] }]
+            ? [{ text: siteAddress, fontSize: 8, color: '#1F2937', margin: [0, 1, 0, 0] }]
             : []),
           ...(contactPerson || contactPhone || contactEmail
             ? [{
@@ -343,38 +335,38 @@ export async function downloadEnquiryPDF(enquiryData) {
                 ].filter(Boolean).join('  |  '),
                 fontSize: 8,
                 color: '#374151',
-                margin: [0, 2, 0, 0]
+                margin: [0, 1, 0, 0]
               }]
             : []),
           ...(gstNumber
-            ? [{ text: `GSTIN: ${gstNumber}`, fontSize: 8, bold: true, color: '#374151', margin: [0, 2, 0, 0] }]
+            ? [{ text: `GSTIN: ${gstNumber}`, fontSize: 8, bold: true, color: '#374151', margin: [0, 1, 0, 0] }]
             : [])
         ],
-        margin: [0, 0, 0, 14]
+        margin: [0, 0, 0, 8]
       },
 
       // Salutation & Subject
-      { text: 'Dear Sir,', fontSize: 8.5, color: '#000000', margin: [0, 0, 0, 8] },
+      { text: 'Dear Sir,', fontSize: 8.5, color: '#000000', margin: [0, 0, 0, 4] },
       {
         text: subjectLine,
         fontSize: 8.5,
         bold: true,
         color: '#000000',
-        lineHeight: 1.25,
-        margin: [0, 0, 0, 6]
+        lineHeight: 1.2,
+        margin: [0, 0, 0, 4]
       },
       {
         text: '**********',
         alignment: 'center',
         fontSize: 8,
         color: '#374151',
-        margin: [0, 0, 0, 8]
+        margin: [0, 0, 0, 4]
       },
       {
         text: 'With reference to the above, we are pleased to submit our techno commercial offer for your kind perusal',
         fontSize: 8.5,
         color: '#1F2937',
-        margin: [0, 0, 0, 16]
+        margin: [0, 0, 0, 8]
       },
 
       // 1. Scope of Supply
@@ -385,10 +377,10 @@ export async function downloadEnquiryPDF(enquiryData) {
             text: 'Our scope shall be limited to design, Manufacturing and supply of the quoted HT switchgear panels only. Erection, testing and commissioning shall not be in our scope.',
             fontSize: 8,
             color: '#1F2937',
-            margin: [20, 3, 0, 0]
+            margin: [16, 2, 0, 0]
           }
         ],
-        margin: [0, 0, 0, 14]
+        margin: [0, 0, 0, 8]
       },
 
       // 2. Price Basis
@@ -399,17 +391,17 @@ export async function downloadEnquiryPDF(enquiryData) {
             text: priceBasisLine,
             fontSize: 8,
             color: '#1F2937',
-            margin: [20, 3, 0, 0]
+            margin: [16, 2, 0, 0]
           }
         ],
-        margin: [0, 0, 0, 14]
+        margin: [0, 0, 0, 8]
       },
 
       // 3. Price Table
       { text: '3.  Price:-', fontSize: 8.5, bold: true, color: '#000000', margin: [0, 0, 0, 6] },
       {
         table: {
-          widths: [30, '*', 78, 32, 90],
+          widths: [36, '*', 80, 36, 92],
           body: priceTableBody
         },
         layout: {
@@ -425,12 +417,13 @@ export async function downloadEnquiryPDF(enquiryData) {
         margin: [0, 0, 0, 10]
       },
 
-      // =========================================================================
-      // PAGE 2: COMMERCIAL TERMS AND CONDITIONS (Clauses 4 through 12)
-      // =========================================================================
+      // COMMERCIAL TERMS AND CONDITIONS (Clauses 4 through 12)
       {
-        text: '',
-        pageBreak: 'before'
+        text: 'COMMERCIAL TERMS AND CONDITIONS',
+        fontSize: 9,
+        bold: true,
+        color: '#062B59',
+        margin: [0, 6, 0, 6]
       },
 
       {
@@ -534,50 +527,44 @@ export async function downloadEnquiryPDF(enquiryData) {
         margin: [0, 0, 0, 14]
       },
 
-      // =========================================================================
-      // PAGE 3: ACCEPTANCE & SIGN-OFF
-      // =========================================================================
+      // ACCEPTANCE & SIGN-OFF
       {
-        text: '',
-        pageBreak: 'before'
-      },
-
-      {
-        text:
-          'We hope you will find our offer in line with your requirement and will be glad to receive your acceptance which will have our best attention. However in case you require any clarification please inform us which will be attended to promptly.',
-        fontSize: 8.5,
-        lineHeight: 1.35,
-        color: '#1F2937',
-        margin: [0, 20, 0, 30]
-      },
-
-      { text: 'Thanking you', fontSize: 8.5, margin: [0, 0, 0, 16] },
-      { text: 'Yours faithfully,', fontSize: 8.5, margin: [0, 0, 0, 6] },
-      { text: 'For Sky Power Switchgears', fontSize: 9, bold: true, margin: [0, 0, 0, 24] },
-
-      // Rubber Stamp and E-Signature Block
-      {
-        columns: [
-          stampBase64
-            ? {
-                image: stampBase64,
-                width: 72,
-                margin: [0, 0, 10, 0]
-              }
-            : { text: '' },
-          signatureData && typeof signatureData === 'string' && signatureData.startsWith('data:image')
-            ? {
-                image: signatureData,
-                width: 100,
-                margin: [-15, 12, 0, 0]
-              }
-            : { text: '' }
-        ],
-        margin: [0, 0, 0, 25]
-      },
-
-      { text: 'Authorized signatory', fontSize: 8.5, bold: true, margin: [0, 0, 0, 4] },
-      { text: 'Mobile : +91 6380301817', fontSize: 8.5, color: '#1F2937' }
+        unbreakable: true,
+        stack: [
+          {
+            text:
+              'We hope you will find our offer in line with your requirement and will be glad to receive your acceptance which will have our best attention. However in case you require any clarification please inform us which will be attended to promptly.',
+            fontSize: 8.5,
+            lineHeight: 1.3,
+            color: '#1F2937',
+            margin: [0, 8, 0, 12]
+          },
+          { text: 'Thanking you', fontSize: 8.5, margin: [0, 0, 0, 8] },
+          { text: 'Yours faithfully,', fontSize: 8.5, margin: [0, 0, 0, 4] },
+          { text: 'For Sky Power Switchgears', fontSize: 9, bold: true, margin: [0, 0, 0, 10] },
+          {
+            columns: [
+              stampBase64
+                ? {
+                    image: stampBase64,
+                    width: 68,
+                    margin: [0, 0, 10, 0]
+                  }
+                : { text: '' },
+              signatureData && typeof signatureData === 'string' && signatureData.startsWith('data:image')
+                ? {
+                    image: signatureData,
+                    width: 95,
+                    margin: [-15, 10, 0, 0]
+                  }
+                : { text: '' }
+            ],
+            margin: [0, 0, 0, 10]
+          },
+          { text: 'Authorized signatory', fontSize: 8.5, bold: true, margin: [0, 0, 0, 2] },
+          { text: 'Mobile : +91 6380301817', fontSize: 8.5, color: '#1F2937' }
+        ]
+      }
     ],
 
     defaultStyle: {

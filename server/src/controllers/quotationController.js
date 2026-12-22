@@ -1,6 +1,7 @@
 import { Quotation } from '../models/Quotation.js';
 import { Enquiry } from '../models/Enquiry.js';
 import { Client } from '../models/Client.js';
+import { PurchaseOrder } from '../models/PurchaseOrder.js';
 import { SystemSetting } from '../models/SystemSetting.js';
 import { generateNextQuotationNumber } from '../services/counterService.js';
 import { generateQuotationPDF } from '../services/pdfService.js';
@@ -95,6 +96,21 @@ export const createQuotation = async (req, res, next) => {
     const { relativeUrl } = await generateQuotationPDF(quotation, client, settings?.companyProfile);
     quotation.pdfFileUrl = relativeUrl;
     await quotation.save();
+
+    // Sync linked PurchaseOrder if PO Team had sent current price to Admin
+    try {
+      const po = await PurchaseOrder.findOne({ enquiryId: enquiry._id });
+      if (po) {
+        po.poPricingStatus = 'Quotation Generated';
+        po.adminQuotationId = quotation._id;
+        po.adminQuotationNumber = quotation.formattedQuotationNumber;
+        po.adminQuotationGeneratedAt = new Date();
+        po.adminQuotationAmount = finalQuotationValue;
+        await po.save();
+      }
+    } catch (poSyncErr) {
+      console.error('PO quotation sync warning:', poSyncErr.message);
+    }
 
     await logActivity({
       userId: req.user._id,
@@ -252,10 +268,36 @@ export const getQuotations = async (req, res, next) => {
       .skip(skip)
       .limit(Number(limit));
 
+    const enquiryIds = quotations.map((q) => q.enquiryId).filter(Boolean);
+    const pos = await PurchaseOrder.find({ enquiryId: { $in: enquiryIds } })
+      .select('_id poId jobId enquiryId poPricingStatus adminQuotationId adminQuotationNumber poVerifiedTotalAmount salesQuotationMovedAt');
+
+    const poByEnquiry = {};
+    pos.forEach((p) => {
+      poByEnquiry[String(p.enquiryId)] = p;
+    });
+
+    const formattedQuotations = quotations.map((q) => {
+      const obj = q.toObject();
+      const linkedPO = poByEnquiry[String(q.enquiryId)];
+      if (linkedPO) {
+        obj.poPricingInfo = {
+          poObjectId: linkedPO._id,
+          poId: linkedPO.poId,
+          jobId: linkedPO.jobId,
+          poPricingStatus: linkedPO.poPricingStatus,
+          poVerifiedTotalAmount: linkedPO.poVerifiedTotalAmount,
+          adminQuotationId: linkedPO.adminQuotationId,
+          salesQuotationMovedAt: linkedPO.salesQuotationMovedAt
+        };
+      }
+      return obj;
+    });
+
     return res.status(200).json({
       success: true,
       total,
-      quotations
+      quotations: formattedQuotations
     });
   } catch (err) {
     next(err);
@@ -286,6 +328,43 @@ export const getQuotationById = async (req, res, next) => {
       success: true,
       quotation,
       versions
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateQuotationStatus = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const allowed = [
+      QUOTATION_STATUSES.ISSUED,
+      QUOTATION_STATUSES.SENT_TO_CLIENT,
+      QUOTATION_STATUSES.ACCEPTED,
+      QUOTATION_STATUSES.REJECTED
+    ];
+
+    if (!allowed.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status. Allowed: ${allowed.join(', ')}`
+      });
+    }
+
+    const quotation = await Quotation.findByIdAndUpdate(
+      id,
+      { status },
+      { new: true }
+    );
+    if (!quotation) {
+      return res.status(404).json({ success: false, message: 'Quotation not found.' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Quotation status updated to ${status}.`,
+      quotation
     });
   } catch (err) {
     next(err);

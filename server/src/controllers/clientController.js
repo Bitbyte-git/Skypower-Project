@@ -2,6 +2,7 @@ import { Client } from '../models/Client.js';
 import { Enquiry } from '../models/Enquiry.js';
 import { logActivity } from '../services/auditService.js';
 import { generateNextClientID } from '../services/counterService.js';
+import { resolveProjectPriority } from '../constants/customerPriority.js';
 
 export const createClient = async (req, res, next) => {
   try {
@@ -35,8 +36,10 @@ export const createClient = async (req, res, next) => {
       ...req.body,
       name: resolvedName,
       clientName: resolvedName,
+      companyName: (req.body.companyName || '').trim().toUpperCase(),
       clientId,
       clientLocation,
+      projectPriority: resolveProjectPriority(req.body.customerType),
       createdBy: req.user._id
     });
 
@@ -155,6 +158,10 @@ export const updateClient = async (req, res, next) => {
     }
 
     Object.assign(client, req.body);
+    if (client.companyName) {
+      client.companyName = client.companyName.trim().toUpperCase();
+    }
+    client.projectPriority = resolveProjectPriority(client.customerType, client.projectPriority);
     await client.save();
 
     await logActivity({

@@ -41,24 +41,60 @@ export const getInstallationJobs = async (req, res, next) => {
       }
     }
 
-    const { status, search } = req.query;
-    const filter = {};
-    if (status && status !== 'ALL') filter.status = status;
-    if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
-      filter.$or = [{ serviceJobNumber: regex }, { projectTrackingId: regex }];
+    // Also auto-sync any Sales handover submitted directly to Installation & Service
+    const salesHandoverWfs = await ProjectWorkflow.find({ 'salesInstallationHandover.sentAt': { $ne: null } });
+    for (const wf of salesHandoverWfs) {
+      const exists = await InstallationService.findOne({ projectWorkflowId: wf._id });
+      if (!exists) {
+        const count = await InstallationService.countDocuments();
+        const year = new Date().getFullYear();
+        const serviceJobNumber = `SVC-${year}-${String(count + 1).padStart(4, '0')}`;
+        await InstallationService.create({
+          serviceJobNumber,
+          projectWorkflowId: wf._id,
+          projectTrackingId: wf.projectTrackingId,
+          enquiryId: wf.enquiryId,
+          status: 'Planned',
+          remarks: wf.salesInstallationHandover?.remarks || 'Handover PDF submitted by Sales Team for installation.'
+        });
+      }
     }
 
-    const jobs = await InstallationService.find(filter)
+    const { status, search } = req.query;
+    const baseFilter = {};
+
+    const allJobsRaw = await InstallationService.find(baseFilter)
       .populate('deliveryDispatchId', 'dispatchNumber deliveredAt deliveryPdfUrl deliveryPdfName transporterName vehicleNumber lrDocketNumber')
-      .populate('projectWorkflowId', 'projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus drawingOADetails stockAuditDetails')
+      .populate('projectWorkflowId', 'projectTrackingId jobId currentDepartmentSequence currentDepartmentCode overallStatus drawingOADetails stockAuditDetails salesInstallationHandover installationDetails')
       .populate({
         path: 'enquiryId',
-        select: 'ern project products clientId clientSnapshot',
+        select: 'ern jobId project products clientId clientSnapshot',
         populate: { path: 'clientId', select: 'companyName clientCode siteAddress billingAddress contactPerson mobile email gstNumber' }
       })
       .sort({ updatedAt: -1 })
       .lean();
+
+    const searchQ = search && search.trim() ? search.trim().toLowerCase() : '';
+    const allJobs = searchQ
+      ? allJobsRaw.filter((j) =>
+          (j.serviceJobNumber || '').toLowerCase().includes(searchQ) ||
+          (j.projectTrackingId || '').toLowerCase().includes(searchQ) ||
+          (j.projectWorkflowId?.jobId || '').toLowerCase().includes(searchQ) ||
+          (j.enquiryId?.jobId || '').toLowerCase().includes(searchQ)
+        )
+      : allJobsRaw;
+
+    const stats = {
+      total: allJobs.length,
+      planned: allJobs.filter((j) => j.status === 'Planned').length,
+      inProgress: allJobs.filter((j) => j.status === 'In Progress').length,
+      testing: allJobs.filter((j) => j.status === 'Testing').length,
+      handoverCompleted: allJobs.filter((j) => j.status === 'Handover Completed' || j.status === 'Closed' || j.status === 'Under AMC').length
+    };
+
+    const jobs = status && status !== 'ALL'
+      ? allJobs.filter((j) => j.status === status)
+      : allJobs;
 
     // Attach SalesOrder summary for each job
     const enqIds = jobs.map((j) => j.enquiryId?._id).filter(Boolean);
@@ -75,14 +111,6 @@ export const getInstallationJobs = async (req, res, next) => {
       j.salesOrder = j.enquiryId?._id ? soMap[String(j.enquiryId._id)] || null : null;
       j.stages = (j.stages || []).filter((s) => s.stageCode !== 'AFTER_SALES');
     });
-
-    const stats = {
-      total: jobs.length,
-      planned: jobs.filter((j) => j.status === 'Planned').length,
-      inProgress: jobs.filter((j) => j.status === 'In Progress').length,
-      testing: jobs.filter((j) => j.status === 'Testing').length,
-      handoverCompleted: jobs.filter((j) => j.status === 'Handover Completed' || j.status === 'Closed' || j.status === 'Under AMC').length
-    };
 
     return res.status(200).json({ success: true, stats, jobs });
   } catch (err) {
@@ -103,7 +131,9 @@ export const updateInstallationJob = async (req, res, next) => {
       stageRemarks,
       spareParts,
       amcSchedule,
-      remarks
+      remarks,
+      installationStatus,
+      sendNoteToExecutionAdmin
     } = req.body;
 
     const job = await InstallationService.findById(req.params.id);
@@ -145,7 +175,17 @@ export const updateInstallationJob = async (req, res, next) => {
       }
     }
 
-    if (status) {
+    if (installationStatus) {
+      if (installationStatus === 'Completed') {
+        job.status = 'Handover Completed';
+        job.handoverCompletedAt = job.handoverCompletedAt || new Date();
+        job.handoverBy = job.handoverBy || req.user.name;
+      } else if (installationStatus === 'Working') {
+        job.status = 'In Progress';
+      } else if (installationStatus === 'Started') {
+        job.status = 'Planned';
+      }
+    } else if (status) {
       job.status = status;
       if (status === 'Handover Completed' || status === 'Closed') {
         job.handoverCompletedAt = job.handoverCompletedAt || new Date();
@@ -167,11 +207,53 @@ export const updateInstallationJob = async (req, res, next) => {
     job.updatedByName = req.user.name;
     await job.save();
 
+    // Always sync installationDetails to ProjectWorkflow so Execution Dept & Admin see every note/status
+    const wf = job.projectWorkflowId ? await ProjectWorkflow.findById(job.projectWorkflowId) : null;
+    if (wf && (installationStatus || sendNoteToExecutionAdmin || remarks !== undefined || status)) {
+      const derivedInstStatus =
+        installationStatus ||
+        (['Handover Completed', 'Under AMC', 'Closed'].includes(job.status)
+          ? 'Completed'
+          : job.status === 'In Progress' || job.status === 'Testing'
+          ? 'Working'
+          : 'Started');
+
+      wf.installationDetails = {
+        status: derivedInstStatus,
+        remarks: remarks !== undefined ? remarks : wf.installationDetails?.remarks || job.remarks || '',
+        updatedAt: new Date(),
+        updatedByName: req.user.name,
+        completedAt:
+          derivedInstStatus === 'Completed'
+            ? wf.installationDetails?.completedAt || new Date()
+            : wf.installationDetails?.completedAt || null
+      };
+
+      if (sendNoteToExecutionAdmin && !['Handover Completed', 'Under AMC', 'Closed'].includes(job.status)) {
+        await wf.save();
+        await WorkflowHistory.create({
+          workflowId: wf._id,
+          enquiryId: wf.enquiryId,
+          projectTrackingId: wf.projectTrackingId,
+          departmentCode: 'INSTALLATION',
+          departmentName: 'Installation & Services',
+          action: 'Installation Status Updated',
+          actionBy: req.user._id,
+          actionByName: req.user.name,
+          actionByRole: req.user.role,
+          previousStatus: wf.overallStatus,
+          newStatus: wf.overallStatus,
+          remarks: `${job.serviceJobNumber} [${derivedInstStatus}]: ${wf.installationDetails.remarks || 'Updated by Installation Team'}`
+        });
+      } else if (!['Handover Completed', 'Under AMC', 'Closed'].includes(job.status)) {
+        await wf.save();
+      }
+    }
+
     // If Handover Completed or Under AMC or Closed -> mark ProjectWorkflow Stage 9/10 & SalesOrder completed (Project Ended)
     // and auto-create separate AfterSalesService (1+ Yr Warranty / AMC) record
     let afterSalesContract = null;
     if (['Handover Completed', 'Under AMC', 'Closed'].includes(job.status)) {
-      const wf = await ProjectWorkflow.findById(job.projectWorkflowId);
       if (wf) {
         const prevWfStatus = wf.overallStatus;
         const dept10 = await Department.findOne({ sequenceNumber: 10 });
@@ -186,12 +268,12 @@ export const updateInstallationJob = async (req, res, next) => {
         await wf.save();
 
         await DepartmentApproval.updateMany(
-          { workflowId: wf._id, departmentSequence: { $in: [9, 10] } },
+          { workflowId: wf._id, status: { $ne: DEPARTMENT_APPROVAL_STATUSES.ACCEPTED } },
           {
             status: DEPARTMENT_APPROVAL_STATUSES.ACCEPTED,
             reviewedBy: req.user._id,
             reviewedAt: new Date(),
-            remarks: `${job.serviceJobNumber} handover completed by ${req.user.name}. Project Ended.`
+            remarks: `${job.serviceJobNumber} completed by ${req.user.name}. Project Fully Completed.`
           }
         );
 
@@ -334,21 +416,28 @@ export const getAfterSalesServices = async (req, res, next) => {
     const { status, search } = req.query;
     const filter = {};
     if (status && status !== 'ALL') filter.serviceStatus = status;
-    if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
-      filter.$or = [{ serviceContractNumber: regex }, { projectTrackingId: regex }, { siteLocation: regex }];
-    }
 
-    const contracts = await AfterSalesService.find(filter)
+    const rawContracts = await AfterSalesService.find(filter)
       .populate('installationJobId', 'serviceJobNumber handoverCompletedAt handoverBy assignedTeam')
-      .populate('projectWorkflowId', 'projectTrackingId overallStatus completedAt')
+      .populate('projectWorkflowId', 'projectTrackingId jobId overallStatus completedAt')
       .populate({
         path: 'enquiryId',
-        select: 'ern project products clientId clientSnapshot',
+        select: 'ern jobId project products clientId clientSnapshot',
         populate: { path: 'clientId', select: 'companyName clientCode siteAddress contactPerson mobile email' }
       })
       .sort({ updatedAt: -1 })
       .lean();
+
+    const searchQ = search && search.trim() ? search.trim().toLowerCase() : '';
+    const contracts = searchQ
+      ? rawContracts.filter((c) =>
+          (c.serviceContractNumber || '').toLowerCase().includes(searchQ) ||
+          (c.projectTrackingId || '').toLowerCase().includes(searchQ) ||
+          (c.projectWorkflowId?.jobId || '').toLowerCase().includes(searchQ) ||
+          (c.enquiryId?.jobId || '').toLowerCase().includes(searchQ) ||
+          (c.siteLocation || '').toLowerCase().includes(searchQ)
+        )
+      : rawContracts;
 
     // Attach non-priced SalesOrder product summary
     const enqIds = contracts.map((c) => c.enquiryId?._id).filter(Boolean);

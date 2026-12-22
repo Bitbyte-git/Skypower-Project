@@ -62,7 +62,8 @@ export const uploadImageToCloudinary = async (
   folder = 'skypower_erp/payment_screenshots',
   mimeType
 ) => {
-  if (isCloudinaryConfigured()) {
+  const isPdf = (filename || '').toLowerCase().endsWith('.pdf') || mimeType === 'application/pdf';
+  if (!isPdf && isCloudinaryConfigured()) {
     try {
       const result = await cloudinary.uploader.upload(filePath, {
         folder,

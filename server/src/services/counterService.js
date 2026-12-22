@@ -1,4 +1,5 @@
 import { Counter } from '../models/Counter.js';
+import { Enquiry } from '../models/Enquiry.js';
 
 export const generateNextERN = async () => {
   const currentYear = new Date().getFullYear();
@@ -166,5 +167,38 @@ export const generateNextClarificationNumber = async () => {
 
   const paddedSeq = String(counter.seq).padStart(4, '0');
   return `TC-ENG-${currentYear}-${paddedSeq}`;
+};
+
+export const generateNextJobId = async () => {
+  const counterId = 'sp_job_id';
+  let existingCounter = await Counter.findById(counterId);
+  if (!existingCounter) {
+    const existingJobs = await Enquiry.find({ jobId: { $regex: '^SP-JOB-\\d+$' } })
+      .select('jobId')
+      .lean();
+    let maxSeq = 0;
+    for (const doc of existingJobs) {
+      const n = parseInt(String(doc.jobId).replace('SP-JOB-', ''), 10);
+      if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+    await Counter.findOneAndUpdate(
+      { _id: counterId },
+      { $setOnInsert: { seq: maxSeq } },
+      { upsert: true }
+    );
+  }
+
+  let candidate = '';
+  let exists = true;
+  while (exists) {
+    const counter = await Counter.findOneAndUpdate(
+      { _id: counterId },
+      { $inc: { seq: 1 } },
+      { new: true, upsert: true }
+    );
+    candidate = `SP-JOB-${String(counter.seq).padStart(4, '0')}`;
+    exists = Boolean(await Enquiry.exists({ jobId: candidate }));
+  }
+  return candidate;
 };
 

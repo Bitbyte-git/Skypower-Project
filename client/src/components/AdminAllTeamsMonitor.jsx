@@ -85,6 +85,8 @@ export const AdminAllTeamsMonitor = () => {
   const teamShortcuts = [
     { label: 'Sales & Enquiries', to: '/enquiries', icon: ShieldCheck, color: 'bg-blue-50 text-blue-700 border-blue-200' },
     { label: 'PO Team', to: '/po/tracking', icon: Package, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    { label: 'Execution Dept', to: '/execution/dashboard', icon: Compass, color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    { label: 'Assembly Dept', to: '/assembly/dashboard', icon: Wrench, color: 'bg-orange-50 text-orange-700 border-orange-200' },
     { label: 'Accountant & Payments', to: '/payments/dashboard', icon: CreditCard, color: 'bg-green-50 text-green-700 border-green-200' },
     { label: 'Engineering & Drawing', to: '/engineering/dashboard', icon: Cpu, color: 'bg-sky-50 text-sky-700 border-sky-200' },
     { label: 'Stock Admin & Stores', to: '/inventory', icon: Boxes, color: 'bg-teal-50 text-teal-700 border-teal-200' },
@@ -185,8 +187,13 @@ export const AdminAllTeamsMonitor = () => {
                 return (
                   <tr key={wf._id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4">
-                      <div className="font-mono font-black text-slate-900">{wf.projectTrackingId}</div>
-                      <div className="font-bold text-slate-700 mt-0.5">{projectTitle}</div>
+                      {(wf.jobId || wf.enquiryId?.jobId) && (
+                        <span className="inline-block mb-1 px-2 py-0.5 rounded bg-indigo-600 text-white font-mono font-black text-[11px]">
+                          {wf.jobId || wf.enquiryId?.jobId}
+                        </span>
+                      )}
+                      <div className="font-mono font-bold text-slate-600 text-[11px]">{wf.projectTrackingId}</div>
+                      <div className="font-bold text-slate-800 mt-0.5">{projectTitle}</div>
                       <div className="text-[11px] text-slate-500">Client: {clientName}</div>
                     </td>
 
@@ -247,6 +254,23 @@ export const AdminAllTeamsMonitor = () => {
                     </td>
 
                     <td className="py-3.5 px-4">
+                      {wf.assemblyDetails?.sentAt && (
+                        <div className="mb-2 p-2 rounded-lg bg-orange-50 border border-orange-200 space-y-0.5">
+                          <div className="font-black text-orange-800 text-[11px]">
+                            Assembly: {wf.assemblyDetails.status || 'Pending Assembly'}
+                          </div>
+                          {wf.assemblyDetails.updatedByName && (
+                            <div className="text-[10px] text-slate-500">
+                              By: {wf.assemblyDetails.updatedByName}
+                            </div>
+                          )}
+                          {wf.assemblyDetails.remarks && (
+                            <div className="text-[11px] font-bold text-slate-800">
+                              "{wf.assemblyDetails.remarks}"
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {job ? (
                         <div className="space-y-1.5 min-w-[170px]">
                           <div className="flex items-center justify-between gap-2">
@@ -273,7 +297,19 @@ export const AdminAllTeamsMonitor = () => {
                     </td>
 
                     <td className="py-3.5 px-4">
-                      {qc ? (
+                      {wf.qcDetails?.updatedAt ? (
+                        <div className="space-y-1 min-w-[140px]">
+                          <div className="font-black text-teal-800 text-[11px]">
+                            QC: {wf.qcDetails.status}
+                          </div>
+                          {wf.qcDetails.updatedByName && (
+                            <div className="text-[10px] text-slate-500">By: {wf.qcDetails.updatedByName}</div>
+                          )}
+                          {wf.qcDetails.remarks && (
+                            <div className="text-[11px] font-bold text-slate-800">"{wf.qcDetails.remarks}"</div>
+                          )}
+                        </div>
+                      ) : qc ? (
                         <div className="space-y-1 min-w-[140px]">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono font-black text-teal-700">{qc.qcNumber}</span>
@@ -362,6 +398,11 @@ export const AdminAllTeamsMonitor = () => {
                             </>
                           ) : (
                             <div className="text-[11px] font-semibold text-slate-700">{inst.status}</div>
+                          )}
+                          {(wf.installationDetails?.remarks || inst.remarks) && (
+                            <div className="mt-1 px-2 py-0.5 rounded-md bg-amber-200 text-slate-950 font-black text-[10px] border border-amber-400 inline-block">
+                              {wf.installationDetails?.remarks || inst.remarks}
+                            </div>
                           )}
                         </div>
                       ) : (

@@ -5,6 +5,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { numberToWords } from '../../utils/numberToWords';
 import { downloadEnquiryPDF } from '../../utils/pdfMakerService';
+import { getPriorityForCustomerType, getPriorityBadgeStyle } from '../../constants/customerPriority';
 import {
   FileSpreadsheet,
   Building2,
@@ -459,14 +460,22 @@ export const EnquiryDetails = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border border-slate-200/90 rounded-xl p-5 bg-slate-50/50 shadow-2xs">
             <div>
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                1.1 Company Name &amp; Classification
+                1.1 Client &amp; Company Name
               </span>
-              <p className="font-extrabold text-slate-900 text-sm">
+              {(enquiry.clientId?.name || enquiry.clientId?.clientName) && (
+                <p className="font-extrabold text-[#102B50] text-sm">
+                  {enquiry.clientId?.name || enquiry.clientId?.clientName}
+                </p>
+              )}
+              <p className="font-bold text-slate-800 text-xs mt-0.5">
                 {enquiry.clientId?.companyName || 'Not Specified'}
               </p>
-              <div className="mt-1 flex items-center space-x-2">
+              <div className="mt-1 flex items-center space-x-2 flex-wrap gap-y-1">
                 <span className="inline-block px-2 py-0.5 rounded text-[11px] font-extrabold bg-[#1E5BB8] text-white">
-                  {enquiry.customerType || enquiry.clientId?.customerType || 'Contractor'}
+                  {enquiry.customerType || enquiry.clientId?.customerType || 'Firm'}
+                </span>
+                <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold border ${getPriorityBadgeStyle(getPriorityForCustomerType(enquiry.customerType || enquiry.clientId?.customerType, enquiry.projectPriority ?? enquiry.clientId?.projectPriority))}`}>
+                  Priority: {getPriorityForCustomerType(enquiry.customerType || enquiry.clientId?.customerType, enquiry.projectPriority ?? enquiry.clientId?.projectPriority)}%
                 </span>
                 <span className="text-xs text-slate-500 font-medium">
                   {enquiry.clientId?.clientLocation || 'Salem, Tamil Nadu'}

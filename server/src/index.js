@@ -50,6 +50,21 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Wait for DB connection on startup before handling /api requests (except /api/health)
+let dbReadyPromise = null;
+app.use('/api', async (req, res, next) => {
+  if (req.path === '/health' || !dbReadyPromise) return next();
+  try {
+    await dbReadyPromise;
+    return next();
+  } catch (err) {
+    return res.status(503).json({
+      success: false,
+      message: 'Database is initializing. Please retry in a moment.'
+    });
+  }
+});
+
 // API Routes
 app.use('/api', routes);
 
@@ -68,15 +83,25 @@ if (fs.existsSync(clientDistPath)) {
 // Global Error Handler
 app.use(errorHandler);
 
-// Start Server
+// Start Server (bind port immediately so Vite proxy never gets 502 while MongoDB connects)
 export const startServer = async (port = ENV.PORT) => {
   try {
-    await connectDB();
-    await seedInitialData();
+    dbReadyPromise = connectDB()
+      .then(() => seedInitialData())
+      .catch((err) => {
+        console.error('Database startup error:', err);
+        throw err;
+      });
 
     return new Promise((resolve, reject) => {
       const server = app.listen(port, '0.0.0.0');
-      
+
+      const shutdown = () => {
+        server.close(() => process.exit(0));
+      };
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+
       server.on('listening', () => {
         console.log(`=======================================================`);
         console.log(`⚡ Switchgear & Panel Manufacturing ERP - Module 01`);

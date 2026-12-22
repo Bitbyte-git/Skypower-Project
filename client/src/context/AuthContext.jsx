@@ -71,6 +71,8 @@ export const AuthProvider = ({ children }) => {
     isStockAdmin: user?.role === 'STOCK_ADMIN' || user?.role === 'ADMIN',
     isDesignEngineer: user?.role === 'DESIGN_ENGINEER' || user?.role === 'ENGINEERING_MANAGER' || user?.role === 'ENGINEERING_REVIEWER',
     isManufacturing: user?.role === 'MANUFACTURING',
+    isAssembly: user?.role === 'ASSEMBLY',
+    isExecution: user?.role === 'EXECUTION',
     isQualityTesting: user?.role === 'QUALITY_TESTING',
     isDelivery: user?.role === 'DELIVERY',
     isInstallation: user?.role === 'INSTALLATION',

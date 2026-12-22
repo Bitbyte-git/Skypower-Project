@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { upload } from '../middleware/upload.js';
 import {
   getAllItems,
   getItemById,
   createItem,
   updateItem,
+  uploadInventoryImage,
   deleteItem,
   stockInward,
   stockOutward,
@@ -38,6 +40,7 @@ router.post('/inward', stockInward);
 router.post('/outward', stockOutward);
 
 // Items CRUD
+router.post('/upload-image', upload.single('image'), uploadInventoryImage);
 router.get('/items', getAllItems);
 router.get('/items/:id', getItemById);
 router.post('/items', createItem);

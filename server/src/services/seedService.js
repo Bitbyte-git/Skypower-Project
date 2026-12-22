@@ -263,6 +263,40 @@ export const seedInitialData = async () => {
       await manufacturingUser.save();
     }
 
+    // 3.5b Ensure Execution Department User exists
+    let executionUser = await User.findOne({ email: 'execution@skypower.co.in' });
+    if (!executionUser) {
+      executionUser = await User.create({
+        name: 'Vikram Rao (Execution Department)',
+        email: 'execution@skypower.co.in',
+        password: 'Execution@123',
+        role: USER_ROLES.EXECUTION,
+        phone: '9840698406',
+        department: 'Execution Department'
+      });
+      console.log('[Seed] Sky Power Execution Department user created: execution@skypower.co.in / Execution@123');
+    } else if (executionUser.role !== USER_ROLES.EXECUTION) {
+      executionUser.role = USER_ROLES.EXECUTION;
+      await executionUser.save();
+    }
+
+    // 3.5c Ensure Assembly Department User exists
+    let assemblyUser = await User.findOne({ email: 'assembly@skypower.co.in' });
+    if (!assemblyUser) {
+      assemblyUser = await User.create({
+        name: 'Arjun Verma (Assembly Department)',
+        email: 'assembly@skypower.co.in',
+        password: 'Assembly@123',
+        role: USER_ROLES.ASSEMBLY,
+        phone: '9840798407',
+        department: 'Assembly Department'
+      });
+      console.log('[Seed] Sky Power Assembly Department user created: assembly@skypower.co.in / Assembly@123');
+    } else if (assemblyUser.role !== USER_ROLES.ASSEMBLY) {
+      assemblyUser.role = USER_ROLES.ASSEMBLY;
+      await assemblyUser.save();
+    }
+
     // 3.6 Ensure Quality & Testing User exists
     let qcUser = await User.findOne({ email: 'qc@skypower.co.in' });
     if (!qcUser) {
@@ -314,8 +348,10 @@ export const seedInitialData = async () => {
       await installationUser.save();
     }
 
-    // 3.4 Seed initial switchgear stock items if table is empty
-    await seedDefaultStockIfEmpty();
+    // 3.4 Seed initial switchgear stock items only when explicitly enabled
+    if (process.env.SEED_SAMPLE_STOCK === 'true') {
+      await seedDefaultStockIfEmpty();
+    }
 
     // 4. Auto-synchronize any projects created by Sales to ensure visibility in Admin
     await syncPendingEnquiries();

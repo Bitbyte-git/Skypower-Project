@@ -19,6 +19,8 @@ import manufacturingRoutes from './manufacturingRoutes.js';
 import qualityRoutes from './qualityRoutes.js';
 import deliveryRoutes from './deliveryRoutes.js';
 import installationRoutes from './installationRoutes.js';
+import executionRoutes from './executionRoutes.js';
+import assemblyRoutes from './assemblyRoutes.js';
 
 const router = Router();
 
@@ -42,5 +44,7 @@ router.use('/manufacturing', manufacturingRoutes);
 router.use('/quality', qualityRoutes);
 router.use('/delivery', deliveryRoutes);
 router.use('/installation', installationRoutes);
+router.use('/execution', executionRoutes);
+router.use('/assembly', assemblyRoutes);
 
 export default router;

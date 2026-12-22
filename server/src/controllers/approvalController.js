@@ -10,6 +10,7 @@ import {
 import { logActivity } from '../services/auditService.js';
 import { initializeProjectWorkflow, syncPendingEnquiries } from '../services/seedService.js';
 import { createOrGetPOForEnquiry } from './workflowController.js';
+import { generateNextJobId } from '../services/counterService.js';
 
 export const getPendingApprovals = async (req, res, next) => {
   try {
@@ -74,7 +75,9 @@ export const approveEnquiry = async (req, res, next) => {
     }
 
     const previousStatus = enquiry.approvalStatus;
+    const jobId = enquiry.jobId || (await generateNextJobId());
     enquiry.approvalStatus = APPROVAL_STATUSES.APPROVED;
+    enquiry.jobId = jobId;
     await enquiry.save();
 
     // Create immutable approval record
@@ -95,6 +98,9 @@ export const approveEnquiry = async (req, res, next) => {
         wf = await initializeProjectWorkflow(enquiry, req.user);
       }
       if (wf) {
+        if (!wf.jobId) {
+          wf.jobId = jobId;
+        }
         await DepartmentApproval.findOneAndUpdate(
           { workflowId: wf._id, departmentSequence: 1 },
           {
@@ -152,13 +158,14 @@ export const approveEnquiry = async (req, res, next) => {
       entityType: 'Enquiry',
       entityId: enquiry._id,
       ern: enquiry.ern,
-      details: { approvalRecordId: approvalRecord._id, remarks },
+      details: { jobId, approvalRecordId: approvalRecord._id, remarks },
       req
     });
 
     return res.status(200).json({
       success: true,
-      message: `Enquiry ${enquiry.ern} has been approved. It is now eligible for quotation generation and PO Team handover.`,
+      jobId,
+      message: `Enquiry ${enquiry.ern} approved! Job ID ${jobId} created and assigned to PO Team.`,
       enquiry,
       approval: approvalRecord
     });

@@ -48,7 +48,8 @@ const qualityInspectionSchema = new mongoose.Schema(
     manufacturingJobId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ManufacturingJob',
-      required: true
+      required: false,
+      default: null
     },
     projectWorkflowId: {
       type: mongoose.Schema.Types.ObjectId,

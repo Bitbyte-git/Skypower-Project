@@ -1,6 +1,7 @@
 import { InventoryItem, INVENTORY_CATEGORIES, STOCK_STATUSES } from '../models/InventoryItem.js';
 import { StockTransaction, TRANSACTION_TYPES } from '../models/StockTransaction.js';
 import { ProjectWorkflow } from '../models/ProjectWorkflow.js';
+import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 
 // Generate Unique Transaction Number
 const generateTransactionNo = (prefix = 'TXN') => {
@@ -174,6 +175,31 @@ export const createItem = async (req, res) => {
 /**
  * 4. Update an existing Inventory Item
  */
+export const uploadInventoryImage = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Please select an image file.' });
+    }
+    const img = await uploadImageToCloudinary(
+      req.file.path,
+      req.file.filename,
+      'skypower_erp/inventory_products'
+    );
+    return res.status(200).json({
+      success: true,
+      message: 'Product image uploaded to Cloudinary.',
+      url: img.url
+    });
+  } catch (error) {
+    console.error('Error uploading inventory product image:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to upload product image.',
+      error: error.message
+    });
+  }
+};
+
 export const updateItem = async (req, res) => {
   try {
     const item = await InventoryItem.findById(req.params.id);
@@ -189,6 +215,7 @@ export const updateItem = async (req, res) => {
       'brand',
       'imageUrl',
       'uom',
+      'currentStock',
       'minReorderLevel',
       'unitCost',
       'rackLocation',
@@ -198,7 +225,11 @@ export const updateItem = async (req, res) => {
 
     updatableFields.forEach((field) => {
       if (req.body[field] !== undefined) {
-        item[field] = req.body[field];
+        if (field === 'currentStock') {
+          item.currentStock = Math.max(0, Number(req.body.currentStock) || 0);
+        } else {
+          item[field] = req.body[field];
+        }
       }
     });
 
@@ -679,7 +710,7 @@ export const seedSampleInventory = async (req, res) => {
       {
         itemCode: 'SP-MFM-011',
         itemName: 'Digital Multi-Function Energy Meter',
-        category: 'Panel',
+        category: 'Meters & Multi-Function Instruments',
         subcategory: 'Panel Flush Mount Meter 96x96',
         specification: 'V, I, Hz, PF, kW, kVA, kWh, Class 0.5S Accuracy, RS485 Modbus',
         brand: 'Schneider Electric / Conzerv',
@@ -690,6 +721,141 @@ export const seedSampleInventory = async (req, res) => {
         unitCost: 8200,
         rackLocation: 'Instrument Store Bin M2',
         supplier: 'Schneider Electric India'
+      },
+      {
+        itemCode: 'SP-SWG-012',
+        itemName: '11 kV Indoor VCB Switchboard (630A, 26.3 kA)',
+        category: 'Switchgear & VCB / ACB',
+        subcategory: 'HT Metal-Clad Switchgear Panel',
+        specification: '11 kV, 630 A, 26.3 kA for 3 Sec, Indoor Type, Transformer Control / Feeder',
+        brand: 'Sky Power Switchgears',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833149/skypower_erp/inventory_products/sp-swg-012.jpg',
+        uom: 'Nos',
+        currentStock: 6,
+        minReorderLevel: 2,
+        unitCost: 245000,
+        rackLocation: 'Finished Goods Bay FG-01',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-SWG-013',
+        itemName: '11 kV Outdoor VCB Switchboard (630A, 26.3 kA)',
+        category: 'Switchgear & VCB / ACB',
+        subcategory: 'Outdoor Weatherproof Kiosk VCB',
+        specification: '11 kV, 630 A, 26.3 kA for 3 Sec, IP55 Outdoor Enclosure, HT Metering & Protection',
+        brand: 'Sky Power Switchgears',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833150/skypower_erp/inventory_products/sp-swg-013.jpg',
+        uom: 'Nos',
+        currentStock: 4,
+        minReorderLevel: 2,
+        unitCost: 285000,
+        rackLocation: 'Finished Goods Bay FG-02',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-SWG-014',
+        itemName: '33 kV Indoor VCB Switchboard (1250A, 31.5 kA)',
+        category: 'Switchgear & VCB / ACB',
+        subcategory: '33kV HT Metal-Clad VCB Panel',
+        specification: '33 kV, 1250 A, 31.5 kA for 3 Sec, Indoor Draw-out VCB with Numerical Relay',
+        brand: 'Sky Power Switchgears',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833152/skypower_erp/inventory_products/sp-swg-014.jpg',
+        uom: 'Nos',
+        currentStock: 3,
+        minReorderLevel: 1,
+        unitCost: 620000,
+        rackLocation: 'Heavy Bay FG-03',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-SWG-015',
+        itemName: '11 kV Ring Main Unit (RMU) – 3-Way',
+        category: 'Switchgear & VCB / ACB',
+        subcategory: 'Compact SF6 / Vacuum RMU',
+        specification: '11 kV, 630 A, 21 kA, 2 Isolators + 1 VCB Tee-Off, Extensible Outdoor IP65',
+        brand: 'Sky Power / Schneider',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833153/skypower_erp/inventory_products/sp-swg-015.jpg',
+        uom: 'Nos',
+        currentStock: 5,
+        minReorderLevel: 2,
+        unitCost: 340000,
+        rackLocation: 'RMU Yard R-01',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-MET-016',
+        itemName: '11 kV HT Metering Cubicle (EB / ABT)',
+        category: 'Panel',
+        subcategory: 'HT Revenue Metering Panel',
+        specification: '11 kV, Cast Resin CT/PT Class 0.2S, Dual-Door Sealable Cubicle for TNEB/DISCOM',
+        brand: 'Sky Power Switchgears',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833154/skypower_erp/inventory_products/sp-met-016.jpg',
+        uom: 'Nos',
+        currentStock: 7,
+        minReorderLevel: 2,
+        unitCost: 115000,
+        rackLocation: 'Metering Bay M-01',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-PCC-017',
+        itemName: '415V LT Main PCC Panel (2500A ACB)',
+        category: 'Panel',
+        subcategory: 'Power Control Center (LT Switchboard)',
+        specification: '415V AC, 50kA, 2500A 4P EDO ACB Incomer + Copper Busbar + MCCB Feeders',
+        brand: 'Sky Power Switchgears',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833155/skypower_erp/inventory_products/sp-pcc-017.jpg',
+        uom: 'Nos',
+        currentStock: 2,
+        minReorderLevel: 1,
+        unitCost: 410000,
+        rackLocation: 'LT Assembly Bay L-01',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-APF-018',
+        itemName: '415V APFC Capacitor Panel – 250 kVAR',
+        category: 'Panel',
+        subcategory: 'Automatic Power Factor Correction Panel',
+        specification: '415V, 250 kVAR Heavy Duty MPP Capacitors with 7% Detuned Reactors & 12-Stage Relay',
+        brand: 'Sky Power / EPCOS',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833156/skypower_erp/inventory_products/sp-apf-018.jpg',
+        uom: 'Nos',
+        currentStock: 4,
+        minReorderLevel: 2,
+        unitCost: 175000,
+        rackLocation: 'LT Assembly Bay L-03',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-CRP-019',
+        itemName: '33/11 kV Control & Relay Panel (CRP)',
+        category: 'Protection & Aux Relays',
+        subcategory: 'Substation Simplex Control & Relay Panel',
+        specification: '110V DC Aux, Numerical Differential + O/C E/F Relays, Annunciator & Mimic Diagram',
+        brand: 'Sky Power Switchgears',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833158/skypower_erp/inventory_products/sp-crp-019.jpg',
+        uom: 'Nos',
+        currentStock: 3,
+        minReorderLevel: 1,
+        unitCost: 210000,
+        rackLocation: 'Relay Assembly Bay R-02',
+        supplier: 'Sky Power Switchgears Assembly'
+      },
+      {
+        itemCode: 'SP-TRM-020',
+        itemName: '33 kV Potential Transformer (PT) – 33kV/110V',
+        category: 'CT & PT Coils',
+        subcategory: 'Outdoor / Indoor Cast Resin PT',
+        specification: '33000V/√3 to 110V/√3, 50VA, Class 0.2/3P, Dual Core Metering & Protection',
+        brand: 'Pragati Electricals',
+        imageUrl: 'https://res.cloudinary.com/pht9634u/image/upload/v1797833159/skypower_erp/inventory_products/sp-trm-020.jpg',
+        uom: 'Sets',
+        currentStock: 5,
+        minReorderLevel: 2,
+        unitCost: 48000,
+        rackLocation: 'Bay 2 - Rack A6',
+        supplier: 'Pragati Electricals Pvt Ltd'
       }
     ];
 

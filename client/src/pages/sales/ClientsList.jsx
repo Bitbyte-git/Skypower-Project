@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
+import { getPriorityForCustomerType, getPriorityBadgeStyle } from '../../constants/customerPriority';
 import { Users, Search, Plus, Building2, MapPin, ArrowRight } from 'lucide-react';
 
 export const ClientsList = () => {
@@ -135,9 +136,14 @@ export const ClientsList = () => {
                       </Link>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 font-medium">
-                        {client.customerType}
-                      </span>
+                      <div className="flex items-center space-x-1.5">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 font-medium">
+                          {client.customerType}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getPriorityBadgeStyle(getPriorityForCustomerType(client.customerType, client.projectPriority))}`}>
+                          {getPriorityForCustomerType(client.customerType, client.projectPriority)}%
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800">{client.contactPerson}</td>
                     <td className="py-3 px-4 font-mono text-slate-700">{client.mobile}</td>

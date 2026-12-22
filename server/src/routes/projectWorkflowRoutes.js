@@ -13,7 +13,15 @@ import {
   getDashboardStats,
   updateAdvancePayment,
   updateDrawingOADetails,
-  uploadWorkflowDrawingPdf
+  uploadWorkflowDrawingPdf,
+  submitDrawingToExecution,
+  removeWorkflowDrawingPdf,
+  salesRejectDrawing,
+  salesSendDrawingToCustomer,
+  salesCustomerAcceptedDrawing,
+  salesUploadInstallationPdf,
+  salesSendToInstallation,
+  salesRemoveInstallationPdf
 } from '../controllers/projectWorkflowController.js';
 
 const router = Router();
@@ -84,6 +92,69 @@ router.post(
   requireAuth,
   upload.single('drawingPdf'),
   uploadWorkflowDrawingPdf
+);
+
+// 8. Submit Uploaded Drawing PDF to Execution Department
+router.post(
+  '/:id/submit-drawing-execution',
+  requireAuth,
+  submitDrawingToExecution
+);
+
+// 9. Remove Draft Drawing PDF
+router.delete(
+  '/:id/drawing-pdf',
+  requireAuth,
+  removeWorkflowDrawingPdf
+);
+
+// 10. Sales Team Rejects Approved Drawing (returns to Stage 4 Drawing for revision)
+router.post(
+  '/:id/sales-reject-drawing',
+  requireAuth,
+  requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
+  salesRejectDrawing
+);
+
+// 11. Sales Team Marks Approved Drawing Sent to Customer
+router.post(
+  '/:id/sales-send-customer',
+  requireAuth,
+  requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
+  salesSendDrawingToCustomer
+);
+
+// 12. Sales Team Records Customer Acceptance & Moves to Execution Dept
+router.post(
+  '/:id/sales-customer-accepted',
+  requireAuth,
+  requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
+  salesCustomerAcceptedDrawing
+);
+
+// 13. Sales Team Uploads Handover PDF for Installation & Service
+router.post(
+  '/:id/sales-upload-installation-pdf',
+  requireAuth,
+  requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
+  upload.single('installationPdf'),
+  salesUploadInstallationPdf
+);
+
+// 14. Sales Team Sends Handover PDF to Installation & Service Module
+router.post(
+  '/:id/sales-send-installation',
+  requireAuth,
+  requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
+  salesSendToInstallation
+);
+
+// 15. Sales Team Removes Draft Handover PDF
+router.delete(
+  '/:id/sales-installation-pdf',
+  requireAuth,
+  requireRoles([USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER]),
+  salesRemoveInstallationPdf
 );
 
 export default router;

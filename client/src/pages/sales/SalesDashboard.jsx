@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
-import api from '../../api/client';
+import { Link, useNavigate } from 'react-router-dom';
+import api, { getFileUrl } from '../../api/client';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ActionKpiCard } from '../../components/ActionKpiCard';
+import { getPriorityForCustomerType, getPriorityBadgeStyle } from '../../constants/customerPriority';
 import {
   FileSpreadsheet,
   Clock,
@@ -27,8 +28,11 @@ import {
 } from 'lucide-react';
 
 export const SalesDashboard = () => {
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [returnedWorkflows, setReturnedWorkflows] = useState([]);
+  const [adminQuotations, setAdminQuotations] = useState([]);
+  const [movingQuotPoId, setMovingQuotPoId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [resubmittingId, setResubmittingId] = useState(null);
   const [hideReturnedBox, setHideReturnedBox] = useState(() => {
@@ -58,7 +62,10 @@ export const SalesDashboard = () => {
 
   // Interactive filtering states for detail table
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'DRAFT' | 'PENDING' | 'APPROVED' | 'RETURNED' | 'WON'
+  const [priorityFilter, setPriorityFilter] = useState('ALL'); // 'ALL' | '100' | '80' | '50'
+  const [sortByPriority, setSortByPriority] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [dismissedQcAlert, setDismissedQcAlert] = useState(false);
   const tableRef = useRef(null);
 
   useEffect(() => {
@@ -68,11 +75,12 @@ export const SalesDashboard = () => {
   const fetchDashboard = async () => {
     try {
       setLoading(true);
-      const [salesRes, returnedRes] = await Promise.all([
+      const [salesRes, returnedRes, poRes] = await Promise.all([
         api.get('/dashboard/sales'),
         api.get('/project-workflows', {
           params: { status: 'Returned for Sales & Marketing Review' }
-        }).catch(() => ({ success: false, workflows: [] }))
+        }).catch(() => ({ success: false, workflows: [] })),
+        api.get('/workflow/po-tracking').catch(() => ({ success: false, pos: [] }))
       ]);
 
       if (salesRes.success) {
@@ -80,6 +88,9 @@ export const SalesDashboard = () => {
       }
       if (returnedRes.success) {
         setReturnedWorkflows(returnedRes.workflows || []);
+      }
+      if (poRes.success) {
+        setAdminQuotations((poRes.pos || []).filter((p) => p.poPricingStatus === 'Quotation Generated'));
       }
     } catch (err) {
       console.error('Failed to load sales dashboard:', err);
@@ -116,6 +127,20 @@ export const SalesDashboard = () => {
       alert(err.response?.data?.message || err.message || 'Resubmit failed');
     } finally {
       setResubmittingId(null);
+    }
+  };
+
+  const handleMoveAdminQuotation = async (po) => {
+    setMovingQuotPoId(po._id);
+    try {
+      const res = await api.post(`/workflow/po-tracking/${po._id}/move-quotation`, {});
+      if (res.success) {
+        await fetchDashboard();
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || err.message || 'Failed to move quotation');
+    } finally {
+      setMovingQuotPoId(null);
     }
   };
 
@@ -157,6 +182,15 @@ export const SalesDashboard = () => {
       if (enq.commercialStatus !== 'Won') return false;
     }
 
+    // 1.5 Priority Filter
+    if (priorityFilter !== 'ALL') {
+      const p = getPriorityForCustomerType(
+        enq.customerType || enq.clientId?.customerType,
+        enq.projectPriority ?? enq.clientId?.projectPriority
+      );
+      if (String(p) !== priorityFilter) return false;
+    }
+
     // 2. Text Search
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
@@ -169,9 +203,22 @@ export const SalesDashboard = () => {
     }
 
     return true;
+  }).sort((a, b) => {
+    if (!sortByPriority) return 0;
+    const pa = getPriorityForCustomerType(a.customerType || a.clientId?.customerType, a.projectPriority ?? a.clientId?.projectPriority);
+    const pb = getPriorityForCustomerType(b.customerType || b.clientId?.customerType, b.projectPriority ?? b.clientId?.projectPriority);
+    return pb - pa;
   });
 
   // Dynamic filter title and description
+  const approvedDrawingsForSales = data?.approvedDrawingsForSales || [];
+  const pendingExecutionDrawings = approvedDrawingsForSales.filter(
+    (w) => w.drawingOADetails?.sentToSalesAt && !w.drawingOADetails?.customerAcceptedAt
+  );
+  const qcApprovedForSales = approvedDrawingsForSales.filter(
+    (w) => w.qcDetails?.submittedToSalesAt && !w.salesInstallationHandover?.sentAt && w.overallStatus !== 'Completed'
+  );
+
   const getFilterInfo = () => {
     switch (activeFilter) {
       case 'PENDING':
@@ -244,22 +291,92 @@ export const SalesDashboard = () => {
         </div>
         <div className="flex items-center space-x-3">
           <Link
-            to="/clients/new"
+            to="/workflow?mode=existing"
             className="inline-flex items-center px-4 py-2.5 border text-xs font-bold rounded-xl bg-white hover:-translate-y-0.5 transition-all shadow-2xs cursor-pointer"
             style={{ borderColor: '#DCE7F3', color: '#062B59' }}
           >
             <UserPlus className="w-4 h-4 mr-2 text-slate-500" />
-            New Client Master
+            Existing Client
           </Link>
           <Link
-            to="/enquiries/new"
+            to="/workflow?mode=new"
             className="inline-flex items-center px-4 py-2.5 btn-accent text-white text-xs font-black rounded-xl shadow-md cursor-pointer hover:-translate-y-0.5 transition-all"
           >
             <FilePlus2 className="w-4 h-4 mr-2" />
-            New Enquiry Requisition
+            New Registration
           </Link>
         </div>
       </div>
+
+      {/* Compact Clickable Alert Messages (Disappear once completed/dismissed) */}
+      {!dismissedQcAlert && qcApprovedForSales.length > 0 && (
+        <div
+          onClick={() => navigate('/sales/qc-approved')}
+          className="px-4 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 border-2 border-rose-800 shadow-sm flex items-center justify-between gap-3 cursor-pointer transition-colors"
+        >
+          <div className="flex items-center space-x-3 min-w-0">
+            <span className="px-2.5 py-0.5 rounded bg-amber-300 text-slate-950 text-[10px] font-black uppercase shrink-0">
+              QC Dept Alert
+            </span>
+            <p className="text-xs font-extrabold text-white truncate">
+              {qcApprovedForSales.length} project{qcApprovedForSales.length > 1 ? 's' : ''} passed Quality &amp; Testing (
+              {qcApprovedForSales.map((w) => w.jobId || w.projectTrackingId).join(', ')}) — Click to view QC Passed
+            </p>
+          </div>
+          <div className="flex items-center space-x-2 shrink-0">
+            <span className="inline-flex items-center space-x-1 px-3 py-1 rounded-lg bg-white text-rose-700 hover:bg-rose-50 text-xs font-black">
+              <span>Open QC Passed</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDismissedQcAlert(true);
+              }}
+              className="p-1 rounded-lg text-white hover:bg-rose-800"
+              title="Dismiss alert"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pendingExecutionDrawings.length > 0 && !localStorage.getItem(`skypower_sales_dismissed_exec_${pendingExecutionDrawings.map((w) => w._id).join('_')}`) && (
+        <div
+          onClick={() => navigate('/sales/execution-drawings')}
+          className="px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-500 border-2 border-amber-600 shadow-sm flex items-center justify-between gap-3 cursor-pointer transition-colors"
+        >
+          <div className="flex items-center space-x-3 min-w-0">
+            <span className="px-2.5 py-0.5 rounded bg-slate-950 text-amber-300 text-[10px] font-black uppercase shrink-0">
+              Execution Dept Alert
+            </span>
+            <p className="text-xs font-extrabold text-slate-950 truncate">
+              {pendingExecutionDrawings.length} approved drawing{pendingExecutionDrawings.length > 1 ? 's' : ''} awaiting Customer Confirmation (
+              {pendingExecutionDrawings.map((w) => w.jobId || w.projectTrackingId).join(', ')}) — Click to review
+            </p>
+          </div>
+          <div className="flex items-center space-x-2 shrink-0">
+            <span className="inline-flex items-center space-x-1 px-3 py-1 rounded-lg bg-slate-950 text-white text-xs font-black">
+              <span>Open Execution Works</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                localStorage.setItem(`skypower_sales_dismissed_exec_${pendingExecutionDrawings.map((w) => w._id).join('_')}`, '1');
+                setDismissedQcAlert((v) => !v);
+              }}
+              className="p-1 rounded-lg text-slate-950 hover:bg-amber-600/30"
+              title="Dismiss alert"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. Interactive KPI Cards Grid - Clickable filters that dynamically update detailed table */}
       <div>
@@ -296,7 +413,7 @@ export const SalesDashboard = () => {
             subtitle="In progress"
             actionHint="Finish & submit drafts"
             needsAction
-            tone="amber"
+            tone="indigo"
             icon={FilePlus2}
             active={activeFilter === 'DRAFT'}
             onClick={() => handleCardClick('DRAFT')}
@@ -338,7 +455,7 @@ export const SalesDashboard = () => {
             count={m.won || 0}
             subtitle="To production"
             actionHint="View won orders"
-            tone="emerald"
+            tone="violet"
             icon={Trophy}
             active={activeFilter === 'WON'}
             onClick={() => handleCardClick('WON')}
@@ -405,6 +522,77 @@ export const SalesDashboard = () => {
           <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-[#EE6F2D] group-hover:translate-x-1 transition-all" />
         </Link>
       </div>
+
+      {/* 3.4 NEW QUOTATIONS FROM ADMIN (PO PRICE VERIFIED) */}
+      {adminQuotations.length > 0 && (
+        <div className="bg-white rounded-2xl border-2 border-emerald-300 shadow-xs overflow-hidden">
+          <div className="px-5 py-3.5 bg-emerald-50 border-b border-emerald-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center space-x-2">
+              <FileText className="w-4 h-4 text-emerald-700" />
+              <h3 className="text-sm font-extrabold text-emerald-950">
+                New Quotations from Admin ({adminQuotations.length})
+              </h3>
+            </div>
+            <Link to="/quotations" className="text-xs font-bold text-emerald-700 hover:underline">
+              Open Quotations Registry →
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {adminQuotations.map((po) => (
+              <div key={po._id} className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {po.jobId && (
+                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[11px] font-bold">
+                        {po.jobId}
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[11px] font-bold">
+                      {po.adminQuotationNumber || 'New Quotation'}
+                    </span>
+                    <span className="text-xs font-bold text-slate-900">{po.projectTitle}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    PO Ref: <strong>{po.poId}</strong> • Download PDF in Quotations, send to client personally, then mark Client Approved
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Approx Value</span>
+                    <span className="text-xs font-bold font-mono text-slate-500 line-through">
+                      ₹ {Number(po.finalApprovedAmount || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase font-bold text-emerald-600 block">Admin Quotation Value</span>
+                    <span className="text-base font-black font-mono text-emerald-700">
+                      ₹ {Number(po.adminQuotationAmount || po.poVerifiedTotalAmount || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      disabled={movingQuotPoId === po._id}
+                      onClick={() => handleMoveAdminQuotation(po)}
+                      className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{movingQuotPoId === po._id ? 'Sending...' : 'Client Approved → Admin'}</span>
+                    </button>
+                    <Link
+                      to="/quotations"
+                      className="inline-flex items-center space-x-1 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                    >
+                      <span>Download PDF</span>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 3.5 RETURNED PROJECTS / REWORK REQUIRED */}
       {(() => {
@@ -682,24 +870,36 @@ export const SalesDashboard = () => {
                   {m.drafts || 0}
                 </span>
               </button>
-
-              <button
-                onClick={() => setActiveFilter('WON')}
-                className={`px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer flex items-center space-x-1 ${
-                  activeFilter === 'WON'
-                    ? 'bg-emerald-800 text-white shadow-2xs'
-                    : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-                }`}
-              >
-                <span>Won</span>
-                <span className={`text-[11px] px-1.5 py-0.2 rounded-full font-black ${activeFilter === 'WON' ? 'bg-emerald-950 text-white' : 'bg-emerald-200 text-emerald-900'}`}>
-                  {m.won || 0}
-                </span>
-              </button>
             </div>
 
-            {/* Instant Search Bar */}
-            <div className="relative min-w-[260px]">
+            {/* Priority Filter & Sort + Instant Search Bar */}
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value)}
+                className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0878C9]"
+                title="Filter by Project Priority"
+              >
+                <option value="ALL">All Priorities</option>
+                <option value="100">100% (Firm)</option>
+                <option value="80">80% (Budgetary)</option>
+                <option value="50">50% (Tender)</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setSortByPriority((prev) => !prev)}
+                className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+                  sortByPriority
+                    ? 'bg-[#0878C9] text-white border-[#0878C9]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+                title="Sort highest priority projects first"
+              >
+                {sortByPriority ? 'Priority: High → Low' : 'Sort by Priority'}
+              </button>
+
+              <div className="relative min-w-[240px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -716,6 +916,7 @@ export const SalesDashboard = () => {
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
+              </div>
             </div>
           </div>
         </div>
@@ -776,15 +977,22 @@ export const SalesDashboard = () => {
                       key={enq._id}
                       className="hover:bg-[#F3F8FE] transition-colors duration-150 group cursor-pointer"
                     >
-                      {/* ERN Docket */}
+                      {/* Job ID & ERN Docket */}
                       <td className="py-4 px-5">
+                        {enq.jobId && (
+                          <div className="mb-1">
+                            <span className="inline-block text-[11px] font-mono font-black px-2 py-0.5 rounded-md bg-indigo-600 text-white shadow-2xs">
+                              {enq.jobId}
+                            </span>
+                          </div>
+                        )}
                         <Link
                           to={`/enquiries/${enq._id}`}
                           className="font-mono font-black text-sm text-[#0878C9] hover:underline flex items-center space-x-1.5"
                         >
                           <span>{enq.ern}</span>
                         </Link>
-                        <div className="flex items-center space-x-1.5 mt-0.5">
+                        <div className="flex items-center space-x-1.5 mt-0.5 flex-wrap gap-y-1">
                           <span className="text-[11px] font-mono text-slate-400">
                             {new Date(enq.offerDate || enq.createdAt).toLocaleDateString('en-IN')}
                           </span>
@@ -808,6 +1016,9 @@ export const SalesDashboard = () => {
                               <span className="text-slate-300">•</span>
                               <span className="text-[#0878C9] font-semibold">
                                 {enq.customerType || enq.clientId?.customerType}
+                              </span>
+                              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold border ${getPriorityBadgeStyle(getPriorityForCustomerType(enq.customerType || enq.clientId?.customerType, enq.projectPriority ?? enq.clientId?.projectPriority))}`}>
+                                {getPriorityForCustomerType(enq.customerType || enq.clientId?.customerType, enq.projectPriority ?? enq.clientId?.projectPriority)}%
                               </span>
                             </>
                           )}
@@ -842,7 +1053,17 @@ export const SalesDashboard = () => {
                       {/* Admin Approval Gate */}
                       <td className="py-4 px-5">
                         <div className="space-y-1.5">
-                          <StatusBadge status={enq.approvalStatus || 'Draft'} />
+                          <StatusBadge
+                            status={
+                              isApproved
+                                ? 'Approved'
+                                : isReturned
+                                ? 'Returned'
+                                : isPending
+                                ? 'Pending Gate'
+                                : 'Draft'
+                            }
+                          />
                           {isReturned && (
                             <div className="max-w-[240px] px-2.5 py-1.5 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-semibold text-orange-900">
                               <span className="font-black uppercase text-[10px] text-orange-700 block">Return Note:</span>
@@ -855,7 +1076,15 @@ export const SalesDashboard = () => {
                       {/* Commercial Status */}
                       <td className="py-4 px-5 whitespace-nowrap">
                         <div className="space-y-1">
-                          <StatusBadge status={enq.workflowStatus === 'Completed' ? 'Completed' : (enq.commercialStatus || 'In Progress')} />
+                          <StatusBadge
+                            status={
+                              enq.workflowStatus === 'Completed'
+                                ? 'Completed'
+                                : isApproved && enq.commercialStatus === 'Won'
+                                ? 'Won'
+                                : 'In Progress'
+                            }
+                          />
                           {enq.workflowStatus === 'Completed' && (
                             <div className="text-[10px] font-bold text-emerald-700">
                               All 9 Modules Ended (100%)

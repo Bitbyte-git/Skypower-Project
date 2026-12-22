@@ -62,6 +62,11 @@ const purchaseOrderSchema = new mongoose.Schema(
       trim: true,
       index: true
     },
+    jobId: {
+      type: String,
+      trim: true,
+      index: true
+    },
     enquiryId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Enquiry',
@@ -126,6 +131,53 @@ const purchaseOrderSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    // PO Today's Inventory Price -> Admin New Quotation -> Sales Move Quotation
+    poPricingStatus: {
+      type: String,
+      enum: [
+        'Not Checked',
+        'Sent to Admin',
+        'Quotation Generated',
+        'Client Approved - Pending Admin',
+        'Moved to PO Team',
+        'Moved by Sales'
+      ],
+      default: 'Not Checked',
+      index: true
+    },
+    poVerifiedItems: [
+      {
+        productName: { type: String, trim: true },
+        kilovolt: { type: String, trim: true },
+        ampere: { type: String, trim: true },
+        kiloampere: { type: String, trim: true },
+        quantity: { type: Number, default: 1 },
+        inventoryItemCode: { type: String, trim: true, default: '' },
+        inventoryItemName: { type: String, trim: true, default: '' },
+        approxUnitPrice: { type: Number, default: 0 },
+        currentInventoryPrice: { type: Number, default: 0 },
+        lineTotal: { type: Number, default: 0 },
+        remarks: { type: String, trim: true, default: '' }
+      }
+    ],
+    poVerifiedSubTotal: { type: Number, default: 0 },
+    poVerifiedGstAmount: { type: Number, default: 0 },
+    poVerifiedTotalAmount: { type: Number, default: 0 },
+    poPriceRemarks: { type: String, trim: true, default: '' },
+    poPriceSentToAdminAt: { type: Date, default: null },
+    poPriceSentToAdminBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    poPriceSentToAdminByName: { type: String, trim: true, default: '' },
+    adminQuotationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Quotation', default: null },
+    adminQuotationNumber: { type: String, trim: true, default: '' },
+    adminQuotationGeneratedAt: { type: Date, default: null },
+    adminQuotationAmount: { type: Number, default: 0 },
+    salesQuotationMovedAt: { type: Date, default: null },
+    salesQuotationMovedByName: { type: String, trim: true, default: '' },
+    clientApprovalRemarks: { type: String, trim: true, default: '' },
+    clientApprovedAt: { type: Date, default: null },
+    clientApprovedByName: { type: String, trim: true, default: '' },
+    adminForwardedToPOAt: { type: Date, default: null },
+    adminForwardedToPOByName: { type: String, trim: true, default: '' },
     submittedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

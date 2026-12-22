@@ -37,16 +37,15 @@ const sanitizeEnquiry = (enquiry, role) => {
 export const getQualityInspections = async (req, res, next) => {
   try {
     const { status, search } = req.query;
-    const filter = {};
-    if (status && status !== 'ALL') filter.status = status;
+    const baseFilter = {};
     if (search && search.trim()) {
       const regex = new RegExp(search.trim(), 'i');
-      filter.$or = [{ qcNumber: regex }, { projectTrackingId: regex }];
+      baseFilter.$or = [{ qcNumber: regex }, { projectTrackingId: regex }];
     }
 
-    const inspections = await QualityInspection.find(filter)
+    const allInspections = await QualityInspection.find(baseFilter)
       .populate('manufacturingJobId', 'jobNumber status stockAuditPdfUrl stockAuditPdfName')
-      .populate('projectWorkflowId', 'projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus drawingOADetails')
+      .populate('projectWorkflowId', 'projectTrackingId jobId currentDepartmentSequence currentDepartmentCode overallStatus drawingOADetails executionDetails qcDetails')
       .populate({
         path: 'enquiryId',
         select: 'ern project products clientId clientSnapshot',
@@ -55,19 +54,23 @@ export const getQualityInspections = async (req, res, next) => {
       .sort({ updatedAt: -1 })
       .lean();
 
-    const sanitized = inspections.map((ins) => ({
+    const stats = {
+      total: allInspections.length,
+      pending: allInspections.filter((i) => i.status === 'Pending Inspection').length,
+      testing: allInspections.filter((i) => i.status === 'Testing in Progress' || i.status === 'Retesting').length,
+      reassigned: allInspections.filter((i) => i.status === 'Rework / Reassigned').length,
+      released: allInspections.filter((i) => i.status === 'Sent to Accountant' || i.status === 'QC Passed & Released').length,
+      openDefects: allInspections.reduce((acc, i) => acc + (i.notes || []).filter((n) => !n.isResolved).length, 0)
+    };
+
+    const filtered = status && status !== 'ALL'
+      ? allInspections.filter((i) => i.status === status)
+      : allInspections;
+
+    const sanitized = filtered.map((ins) => ({
       ...ins,
       enquiryId: sanitizeEnquiry(ins.enquiryId, req.user.role)
     }));
-
-    const stats = {
-      total: sanitized.length,
-      pending: sanitized.filter((i) => i.status === 'Pending Inspection').length,
-      testing: sanitized.filter((i) => i.status === 'Testing in Progress' || i.status === 'Retesting').length,
-      reassigned: sanitized.filter((i) => i.status === 'Rework / Reassigned').length,
-      released: sanitized.filter((i) => i.status === 'Sent to Accountant' || i.status === 'QC Passed & Released').length,
-      openDefects: sanitized.reduce((acc, i) => acc + (i.notes || []).filter((n) => !n.isResolved).length, 0)
-    };
 
     return res.status(200).json({ success: true, stats, inspections: sanitized });
   } catch (err) {
@@ -312,6 +315,109 @@ export const releaseToNextTeam = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: `${inspection.qcNumber} testing completed & sent to Accountant for final payment collection.`,
+      inspection
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateSimpleQCStatus = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { status, remarks } = req.body;
+
+    const allowed = ['Started', 'In Progress', 'Completed'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status must be Started, In Progress, or Completed.' });
+    }
+
+    const inspection = await QualityInspection.findById(id);
+    if (!inspection) {
+      return res.status(404).json({ success: false, message: 'Quality inspection not found.' });
+    }
+
+    if (req.user.role !== USER_ROLES.ADMIN && inspection.status === 'QC Passed & Released') {
+      return res.status(403).json({
+        success: false,
+        message: 'QC inspection is locked because it has already been completed.'
+      });
+    }
+
+    const note = (remarks || '').trim();
+    const isCompleted = status === 'Completed';
+
+    inspection.status = isCompleted ? 'QC Passed & Released' : 'Testing in Progress';
+    if (isCompleted) {
+      inspection.overallPassPercent = 100;
+      inspection.passedAt = new Date();
+      inspection.passedBy = req.user._id;
+      inspection.passedByName = req.user.name;
+      inspection.handoverMessage = note || inspection.handoverMessage;
+    }
+    await inspection.save();
+
+    const wf = await ProjectWorkflow.findById(inspection.projectWorkflowId);
+    if (wf) {
+      wf.qcDetails = {
+        status,
+        remarks: note || wf.qcDetails?.remarks || '',
+        updatedAt: new Date(),
+        updatedByName: req.user.name,
+        completedAt: isCompleted ? new Date() : wf.qcDetails?.completedAt || null,
+        submittedToSalesAt: isCompleted ? new Date() : wf.qcDetails?.submittedToSalesAt || null,
+        submittedToSalesByName: isCompleted ? req.user.name : wf.qcDetails?.submittedToSalesByName || ''
+      };
+
+      if (isCompleted && (wf.currentDepartmentSequence || 8) < 9) {
+        const dept9 = await Department.findOne({ sequenceNumber: 9 });
+        if (dept9) {
+          wf.currentDepartmentId = dept9._id;
+          wf.currentDepartmentCode = dept9.departmentCode;
+        } else {
+          wf.currentDepartmentCode = 'DELIVERY';
+        }
+        wf.currentDepartmentSequence = 9;
+        wf.completionPercentage = 90;
+
+        await DepartmentApproval.findOneAndUpdate(
+          { workflowId: wf._id, departmentSequence: 8 },
+          {
+            status: DEPARTMENT_APPROVAL_STATUSES.ACCEPTED,
+            reviewedBy: req.user._id,
+            reviewedAt: new Date(),
+            remarks: note || 'QC Testing completed.'
+          }
+        );
+        await DepartmentApproval.findOneAndUpdate(
+          { workflowId: wf._id, departmentSequence: 9 },
+          { status: DEPARTMENT_APPROVAL_STATUSES.PENDING }
+        );
+      }
+
+      await wf.save();
+
+      await WorkflowHistory.create({
+        workflowId: wf._id,
+        enquiryId: wf.enquiryId,
+        projectTrackingId: wf.projectTrackingId,
+        departmentCode: 'QUALITY_TESTING',
+        departmentName: 'Quality & Testing',
+        action: isCompleted ? 'QC Completed & Submitted to Sales' : 'QC Status Updated',
+        actionBy: req.user._id,
+        actionByName: req.user.name,
+        actionByRole: req.user.role,
+        previousStatus: wf.overallStatus,
+        newStatus: wf.overallStatus,
+        remarks: note || (isCompleted ? `QC completed and submitted to Sales Dept by ${req.user.name}.` : `QC status updated to ${status} by ${req.user.name}.`)
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: isCompleted
+        ? 'QC completed and submitted to Sales Department!'
+        : `QC status updated to ${status}.`,
       inspection
     });
   } catch (err) {

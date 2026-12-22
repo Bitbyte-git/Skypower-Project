@@ -2,8 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { StockAuditPdfQueue } from '../../components/StockAuditPdfQueue';
-import { ManufacturingTeamNotesBanner } from '../../components/ManufacturingTeamNotesBanner';
 import {
   Boxes,
   Package,
@@ -25,20 +23,25 @@ import {
   ExternalLink,
   MapPin,
   RefreshCw,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Send
 } from 'lucide-react';
 
 const CATEGORIES_LIST = [
   'All Categories',
+  'Switchgear & VCB / ACB',
+  'Panel',
   'Circuit Breaker',
   'Contactor',
   'MCCB',
-  'Panel',
   'Cable',
   'CT & PT Coils',
   'Protection & Aux Relays',
-  'Switchgear & VCB / ACB',
-  'Copper & Aluminum Busbars'
+  'Copper & Aluminum Busbars',
+  'Meters & Multi-Function Instruments',
+  'Fabrication & Enclosures',
+  'Hardware, Wires & Terminals',
+  'General Consumables & Spares'
 ];
 
 export const InventoryManagement = () => {
@@ -54,11 +57,11 @@ export const InventoryManagement = () => {
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
   const [selectedStatus, setSelectedStatus] = useState('All Stock Status');
-  const [viewMode, setViewMode] = useState('LIST'); // 'LIST' | 'GRID'
+  const [viewMode, setViewMode] = useState('GRID'); // 'GRID' | 'LIST'
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const pageSize = 12;
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -66,7 +69,29 @@ export const InventoryManagement = () => {
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isIssueModalOpen, setIsIssueModalOpen] = useState(false);
+  const [isAddStockModalOpen, setIsAddStockModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
+  const [previewImageItem, setPreviewImageItem] = useState(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [activeWorkflows, setActiveWorkflows] = useState([]);
+  const [projectTransactions, setProjectTransactions] = useState([]);
+  const [issueForm, setIssueForm] = useState({
+    projectTrackingId: searchParams.get('project') || '',
+    departmentStage: 'Assembly Dept',
+    quantity: 1,
+    remarks: '',
+    submitting: false,
+    error: ''
+  });
+  const [addStockForm, setAddStockForm] = useState({
+    quantity: 1,
+    supplier: '',
+    referenceNumber: '',
+    remarks: '',
+    submitting: false,
+    error: ''
+  });
 
   // Form State
   const [formData, setFormData] = useState({
@@ -107,13 +132,17 @@ export const InventoryManagement = () => {
       }
       if (searchQuery.trim()) qParams.append('search', searchQuery.trim());
 
-      const [itemsRes, statsRes] = await Promise.all([
+      const [itemsRes, statsRes, wfRes, txnRes] = await Promise.all([
         api.get(`/inventory/items?${qParams.toString()}`),
-        api.get('/inventory/stats')
+        api.get('/inventory/stats'),
+        api.get('/project-workflows').catch(() => ({ workflows: [] })),
+        api.get('/inventory/transactions?type=OUTWARD&limit=15').catch(() => ({ transactions: [] }))
       ]);
 
       setItems(itemsRes.items || []);
       setStats(statsRes.stats || null);
+      setActiveWorkflows((wfRes?.workflows || []).filter((w) => w.jobId || w.enquiryId?.jobId));
+      setProjectTransactions(txnRes?.transactions || []);
     } catch (err) {
       console.error('Failed to load inventory data:', err);
       setError(err.message || 'Error communicating with inventory service.');
@@ -193,6 +222,89 @@ export const InventoryManagement = () => {
     setIsDeleteModalOpen(true);
   };
 
+  const openAddStockModal = (item) => {
+    setSelectedItem(item);
+    setAddStockForm({
+      quantity: 1,
+      supplier: item.supplier || '',
+      referenceNumber: '',
+      remarks: '',
+      submitting: false,
+      error: ''
+    });
+    setIsAddStockModalOpen(true);
+  };
+
+  const handleAddStockSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedItem) return;
+    const qty = Number(addStockForm.quantity);
+    if (!qty || qty <= 0) {
+      setAddStockForm((p) => ({ ...p, error: 'Please enter a valid quantity greater than 0.' }));
+      return;
+    }
+    setAddStockForm((p) => ({ ...p, submitting: true, error: '' }));
+    try {
+      await api.post('/inventory/inward', {
+        itemId: selectedItem._id,
+        quantity: qty,
+        supplier: addStockForm.supplier.trim(),
+        referenceNumber: addStockForm.referenceNumber.trim(),
+        remarks: addStockForm.remarks.trim() || 'Stock Qty added'
+      });
+      setIsAddStockModalOpen(false);
+      await fetchData();
+    } catch (err) {
+      setAddStockForm((p) => ({
+        ...p,
+        submitting: false,
+        error: err.message || 'Failed to add stock quantity.'
+      }));
+    }
+  };
+
+  const openIssueModal = (item) => {
+    setSelectedItem(item);
+    const defaultProj = searchParams.get('project') || activeWorkflows[0]?.projectTrackingId || '';
+    setIssueForm({
+      projectTrackingId: defaultProj,
+      departmentStage: 'Assembly Dept',
+      quantity: 1,
+      remarks: '',
+      submitting: false,
+      error: ''
+    });
+    setIsIssueModalOpen(true);
+  };
+
+  const handleIssueToProject = async (e) => {
+    e.preventDefault();
+    if (!selectedItem) return;
+    if (!issueForm.projectTrackingId) {
+      setIssueForm((p) => ({ ...p, error: 'Please select a Project / Job ID.' }));
+      return;
+    }
+    setIssueForm((p) => ({ ...p, submitting: true, error: '' }));
+    try {
+      await api.post('/inventory/outward', {
+        itemId: selectedItem._id,
+        quantity: Number(issueForm.quantity) || 1,
+        projectTrackingId: issueForm.projectTrackingId,
+        departmentStage: issueForm.departmentStage,
+        issuedTo: issueForm.departmentStage,
+        remarks: issueForm.remarks
+      });
+      setIsIssueModalOpen(false);
+      await fetchData();
+    } catch (err) {
+      setIssueForm((p) => ({
+        ...p,
+        submitting: false,
+        error: err.response?.data?.message || err.message || 'Failed to issue stock to project.'
+      }));
+    }
+  };
+
   // Submit Add
   const handleSubmitAdd = async (e) => {
     e.preventDefault();
@@ -237,6 +349,7 @@ export const InventoryManagement = () => {
         brand: formData.brand,
         imageUrl: formData.imageUrl,
         uom: formData.uom,
+        currentStock: Math.max(0, Number(formData.currentStock) || 0),
         minReorderLevel: Number(formData.minReorderLevel) || 5,
         unitCost: Number(formData.unitCost) || 0,
         rackLocation: formData.rackLocation,
@@ -247,6 +360,28 @@ export const InventoryManagement = () => {
       await fetchData();
     } catch (err) {
       setFormData((p) => ({ ...p, submitting: false, error: err.message || 'Failed to update product.' }));
+    }
+  };
+
+  const handleProductImageUpload = async (file) => {
+    if (!file) return;
+    try {
+      setUploadingImage(true);
+      const fd = new FormData();
+      fd.append('image', file);
+      const res = await api.post('/inventory/upload-image', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (res?.url) {
+        setFormData((p) => ({ ...p, imageUrl: res.url }));
+      }
+    } catch (err) {
+      setFormData((p) => ({
+        ...p,
+        error: err.response?.data?.message || err.message || 'Failed to upload product image.'
+      }));
+    } finally {
+      setUploadingImage(false);
     }
   };
 
@@ -365,21 +500,15 @@ export const InventoryManagement = () => {
     );
   };
 
-  // Default product image fallback helper
+  // Default product image fallback helper (uses Cloudinary real-time product photo)
+  const DEFAULT_PRODUCT_IMAGE =
+    'https://res.cloudinary.com/pht9634u/image/upload/v1797833149/skypower_erp/inventory_products/sp-swg-012.jpg';
+
   const getProductImage = (item) => {
-    if (item.imageUrl) return item.imageUrl;
-    const cat = (item.category || '').toLowerCase();
-    const name = (item.itemName || '').toLowerCase();
-    if (name.includes('mcb') || cat.includes('circuit')) return '/products/mcb.svg';
-    if (name.includes('contactor') || cat.includes('contactor')) return '/products/contactor.svg';
-    if (name.includes('mccb') || cat.includes('mccb')) return '/products/mccb.svg';
-    if (name.includes('panel') || cat.includes('panel')) return '/products/panel.svg';
-    if (name.includes('cable') || cat.includes('cable')) return '/products/cable.svg';
-    if (name.includes('ct') || cat.includes('ct')) return '/products/ct.svg';
-    if (name.includes('relay') || cat.includes('relay')) return '/products/relay.svg';
-    if (name.includes('vcb') || cat.includes('breaker')) return '/products/vcb.svg';
-    if (name.includes('busbar') || cat.includes('busbar')) return '/products/busbar.svg';
-    return '/products/mcb.svg';
+    if (item?.imageUrl && !String(item.imageUrl).startsWith('/products/')) {
+      return item.imageUrl;
+    }
+    return DEFAULT_PRODUCT_IMAGE;
   };
 
   return (
@@ -390,12 +519,6 @@ export const InventoryManagement = () => {
         <span className="text-slate-400">&gt;</span>
         <span className="text-slate-700 font-bold">Product Master</span>
       </div>
-
-      {/* Manufacturing Notes for Stock Admin */}
-      <ManufacturingTeamNotesBanner />
-
-      {/* Stock Audit PDF Queue (Send to Accountant) */}
-      <StockAuditPdfQueue mode="STOCK_ADMIN" />
 
       {/* 2. Page Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -676,16 +799,21 @@ export const InventoryManagement = () => {
 
                         {/* 2. Product Image Thumbnail */}
                         <td className="py-3 px-4">
-                          <div className="w-11 h-11 rounded-lg bg-slate-50 border border-slate-200/80 p-1 flex items-center justify-center shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewImageItem(item)}
+                            title="Click to view full image"
+                            className="w-14 h-14 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shrink-0 overflow-hidden cursor-zoom-in hover:ring-2 hover:ring-indigo-400 transition"
+                          >
                             <img
                               src={getProductImage(item)}
                               alt={item.itemName}
-                              className="w-full h-full object-contain"
+                              className="w-full h-full object-contain rounded-lg"
                               onError={(e) => {
-                                e.target.src = '/products/mcb.svg';
+                                e.target.src = DEFAULT_PRODUCT_IMAGE;
                               }}
                             />
-                          </div>
+                          </button>
                         </td>
 
                         {/* 3. Product Code (Pill Badge) */}
@@ -732,9 +860,32 @@ export const InventoryManagement = () => {
                           {getStatusBadge(item)}
                         </td>
 
-                        {/* 9. Actions (Eye, Pencil, Trash) */}
+                        {/* 9. Actions (Add Stock, Issue, Eye, Pencil, Trash) */}
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center space-x-1.5 text-slate-400">
+                            {/* Add Stock */}
+                            <button
+                              type="button"
+                              onClick={() => openAddStockModal(item)}
+                              className="inline-flex items-center space-x-1 px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer"
+                              title="Add Stock Qty"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Add Stock</span>
+                            </button>
+
+                            {/* Issue to Job */}
+                            <button
+                              type="button"
+                              onClick={() => openIssueModal(item)}
+                              disabled={(item.currentStock || 0) <= 0}
+                              className="inline-flex items-center space-x-1 px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-40"
+                              title="Issue Stock to Project (Job ID)"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>Issue</span>
+                            </button>
+
                             {/* View Eye */}
                             <button
                               type="button"
@@ -775,36 +926,93 @@ export const InventoryManagement = () => {
           </div>
         </div>
       ) : (
-        /* Grid View Alternative */
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        /* Grid View (Default) */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
           {displayedItems.map((item) => (
-            <div key={item._id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between">
+            <div
+              key={item._id}
+              onClick={() => openViewModal(item)}
+              className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs hover:shadow-md hover:border-indigo-300 transition-all flex flex-col justify-between h-full cursor-pointer"
+            >
               <div>
-                <div className="w-full h-28 bg-slate-50 rounded-xl p-3 flex items-center justify-center mb-3 border border-slate-100">
+                <div className="w-full h-36 bg-white rounded-xl p-2 flex items-center justify-center mb-3 border border-slate-100 overflow-hidden">
                   <img
                     src={getProductImage(item)}
                     alt={item.itemName}
                     className="w-full h-full object-contain"
+                    onError={(e) => {
+                      e.target.src = DEFAULT_PRODUCT_IMAGE;
+                    }}
                   />
                 </div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
                     {item.itemCode}
                   </span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getCategoryBadgeClass(item.category)}`}>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border truncate max-w-[140px] ${getCategoryBadgeClass(item.category)}`}
+                    title={item.category}
+                  >
                     {item.category}
                   </span>
                 </div>
-                <h4 className="font-bold text-slate-900 text-xs line-clamp-1">{item.itemName}</h4>
-                <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{item.specification || 'Switchgear component'}</p>
+                <h4 className="font-bold text-slate-900 text-xs leading-snug line-clamp-2 min-h-[2.25rem]">
+                  {item.itemName}
+                </h4>
+                <p className="text-[11px] text-slate-500 leading-snug line-clamp-2 min-h-[2rem] mt-1">
+                  {item.specification || 'Switchgear component'}
+                </p>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 mt-3 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] text-slate-400 block font-semibold">Stock Qty</span>
-                  <span className="text-sm font-black text-slate-900">{item.currentStock} {item.uom}</span>
+              <div className="pt-3 border-t border-slate-100 mt-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block font-semibold">Stock Qty</span>
+                    <span className="text-sm font-black text-slate-900">{item.currentStock} {item.uom}</span>
+                  </div>
+                  <div>{getStatusBadge(item)}</div>
                 </div>
-                <div>{getStatusBadge(item)}</div>
+                <div className="space-y-1.5 pt-2.5 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openAddStockModal(item)}
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                      title="Add Stock Qty"
+                    >
+                      <Plus className="w-3 h-3 shrink-0" />
+                      <span>Add Stock</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openIssueModal(item)}
+                      disabled={(item.currentStock || 0) <= 0}
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-bold whitespace-nowrap cursor-pointer disabled:opacity-40"
+                    >
+                      <Send className="w-3 h-3 shrink-0" />
+                      <span>Issue</span>
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(item)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                      title="Edit Product"
+                    >
+                      <Edit2 className="w-3 h-3 shrink-0" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openDeleteModal(item)}
+                      className="inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 shrink-0 cursor-pointer"
+                      title="Delete Product"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           ))}
@@ -873,6 +1081,170 @@ export const InventoryManagement = () => {
         </div>
       </div>
 
+      {/* Connected Project Stock Issues Log */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-black text-slate-900">
+              Project Stock Allocations (Connected to Active Jobs)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Materials issued from Inventory directly to Job IDs &amp; Production Departments
+            </p>
+          </div>
+          {searchParams.get('project') && (
+            <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+              Allocating for: {searchParams.get('project')}
+            </span>
+          )}
+        </div>
+        {projectTransactions.length === 0 ? (
+          <p className="text-xs text-slate-400 py-4 text-center">
+            No stock issued to projects yet. Click <strong>Issue</strong> on any item above to allocate materials to a Job ID.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                  <th className="py-2 px-3">Project / Job</th>
+                  <th className="py-2 px-3">Item</th>
+                  <th className="py-2 px-3">Qty Issued</th>
+                  <th className="py-2 px-3">Department</th>
+                  <th className="py-2 px-3">Issued By</th>
+                  <th className="py-2 px-3">Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {projectTransactions.map((tx) => {
+                  const matchedWf = activeWorkflows.find((w) => w.projectTrackingId === tx.projectTrackingId);
+                  const jobIdTag = matchedWf?.jobId || matchedWf?.enquiryId?.jobId || '';
+                  return (
+                    <tr key={tx._id} className="hover:bg-slate-50/70">
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        {jobIdTag && (
+                          <span className="px-2 py-0.5 mr-1.5 rounded bg-indigo-600 text-white font-mono font-black text-[10px]">
+                            {jobIdTag}
+                          </span>
+                        )}
+                        <span className="font-mono font-bold text-slate-700">{tx.projectTrackingId || 'Shop Floor'}</span>
+                      </td>
+                      <td className="py-2 px-3 font-bold text-slate-800">{tx.itemName}</td>
+                      <td className="py-2 px-3 font-black text-rose-700">-{tx.quantity}</td>
+                      <td className="py-2 px-3 text-slate-600 font-semibold">{tx.departmentStage}</td>
+                      <td className="py-2 px-3 text-slate-600">{tx.performedByName}</td>
+                      <td className="py-2 px-3 text-slate-400">
+                        {tx.createdAt ? new Date(tx.createdAt).toLocaleDateString('en-IN') : ''}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Issue Stock to Project Modal */}
+      {isIssueModalOpen && selectedItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-black text-slate-900">Issue Stock to Project</h3>
+                <p className="text-xs text-slate-500">
+                  {selectedItem.itemName} (Available: <strong>{selectedItem.currentStock} {selectedItem.uom}</strong>)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsIssueModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {issueForm.error && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                {issueForm.error}
+              </div>
+            )}
+            <form onSubmit={handleIssueToProject} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Select Project / Job ID *</label>
+                <select
+                  required
+                  value={issueForm.projectTrackingId}
+                  onChange={(e) => setIssueForm((p) => ({ ...p, projectTrackingId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                >
+                  <option value="">-- Select Job ID --</option>
+                  {activeWorkflows.map((w) => (
+                    <option key={w._id} value={w.projectTrackingId}>
+                      {(w.jobId || w.enquiryId?.jobId || w.projectTrackingId)} — {w.enquiryId?.project?.projectName || 'Switchgear Project'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Department</label>
+                  <select
+                    value={issueForm.departmentStage}
+                    onChange={(e) => setIssueForm((p) => ({ ...p, departmentStage: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                  >
+                    <option value="PO Team">PO Team</option>
+                    <option value="Execution Dept">Execution Dept</option>
+                    <option value="Assembly Dept">Assembly Dept</option>
+                    <option value="Quality & Testing">Quality &amp; Testing</option>
+                    <option value="Installation">Installation</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Quantity ({selectedItem.uom}) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max={selectedItem.currentStock || 1}
+                    required
+                    value={issueForm.quantity}
+                    onChange={(e) => setIssueForm((p) => ({ ...p, quantity: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono font-bold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Remarks</label>
+                <input
+                  type="text"
+                  value={issueForm.remarks}
+                  onChange={(e) => setIssueForm((p) => ({ ...p, remarks: e.target.value }))}
+                  placeholder="Optional issue note..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                />
+              </div>
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsIssueModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 font-bold text-slate-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={issueForm.submitting}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {issueForm.submitting ? 'Issuing...' : 'Issue Stock to Job'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* ========================================================================= */}
       {/* MODAL 1: ADD NEW PRODUCT */}
       {/* ========================================================================= */}
@@ -882,7 +1254,7 @@ export const InventoryManagement = () => {
             <div className="p-4 border-b border-slate-100 bg-[#059669] text-white flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <Plus className="w-5 h-5" />
-                <h3 className="text-sm font-bold">Add New Product to Inventory Master</h3>
+                <h3 className="text-sm font-bold text-white!">Add New Product to Inventory Master</h3>
               </div>
               <button
                 type="button"
@@ -1043,36 +1415,43 @@ export const InventoryManagement = () => {
                 </div>
               </div>
 
-              {/* Product Thumbnail Selector */}
+              {/* Product Image (Cloudinary Upload or URL) */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                  Select Product Icon Thumbnail
+                  Product Image (Upload to Cloudinary or Paste URL)
                 </label>
-                <div className="flex items-center space-x-2">
-                  {[
-                    { label: 'MCB', src: '/products/mcb.svg' },
-                    { label: 'Contactor', src: '/products/contactor.svg' },
-                    { label: 'MCCB', src: '/products/mccb.svg' },
-                    { label: 'Panel', src: '/products/panel.svg' },
-                    { label: 'Cable', src: '/products/cable.svg' },
-                    { label: 'CT', src: '/products/ct.svg' },
-                    { label: 'Relay', src: '/products/relay.svg' },
-                    { label: 'VCB', src: '/products/vcb.svg' }
-                  ].map((ic) => (
-                    <button
-                      key={ic.src}
-                      type="button"
-                      onClick={() => setFormData((p) => ({ ...p, imageUrl: ic.src }))}
-                      className={`w-10 h-10 rounded-lg p-1 border flex items-center justify-center transition-all cursor-pointer ${
-                        formData.imageUrl === ic.src
-                          ? 'border-[#0878C9] bg-blue-50 ring-2 ring-[#0878C9]/20'
-                          : 'border-slate-200 bg-white hover:bg-slate-50'
-                      }`}
-                      title={ic.label}
-                    >
-                      <img src={ic.src} alt={ic.label} className="w-full h-full object-contain" />
-                    </button>
-                  ))}
+                <div className="flex items-center space-x-3 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                    <img
+                      src={formData.imageUrl && !String(formData.imageUrl).startsWith('/products/') ? formData.imageUrl : DEFAULT_PRODUCT_IMAGE}
+                      alt="Preview"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5 min-w-0">
+                    <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#0878C9] hover:bg-[#062B59] text-white text-[11px] font-bold cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingImage}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleProductImageUpload(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.imageUrl || ''}
+                      onChange={(e) => setFormData((p) => ({ ...p, imageUrl: e.target.value }))}
+                      placeholder="https://res.cloudinary.com/..."
+                      className="w-full text-[11px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1106,7 +1485,7 @@ export const InventoryManagement = () => {
             <div className="p-4 border-b border-slate-100 bg-[#0A4076] text-white flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <Edit2 className="w-4 h-4" />
-                <h3 className="text-sm font-bold">Edit Product: {formData.itemCode}</h3>
+                <h3 className="text-sm font-bold text-white!">Edit Product: {formData.itemCode}</h3>
               </div>
               <button
                 type="button"
@@ -1182,10 +1561,23 @@ export const InventoryManagement = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Min Reorder Alert Level
+                    Stock Qty ({formData.uom || 'Nos'})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.currentStock}
+                    onChange={(e) => setFormData((p) => ({ ...p, currentStock: e.target.value }))}
+                    className="w-full text-xs font-bold p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Min Reorder Level
                   </label>
                   <input
                     type="number"
@@ -1222,6 +1614,46 @@ export const InventoryManagement = () => {
                 />
               </div>
 
+              {/* Product Image (Cloudinary Upload or URL) */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                  Product Image (Upload to Cloudinary or Paste URL)
+                </label>
+                <div className="flex items-center space-x-3 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                    <img
+                      src={formData.imageUrl && !String(formData.imageUrl).startsWith('/products/') ? formData.imageUrl : DEFAULT_PRODUCT_IMAGE}
+                      alt="Preview"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5 min-w-0">
+                    <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#0878C9] hover:bg-[#062B59] text-white text-[11px] font-bold cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingImage ? 'Uploading...' : 'Change Image'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingImage}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleProductImageUpload(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.imageUrl || ''}
+                      onChange={(e) => setFormData((p) => ({ ...p, imageUrl: e.target.value }))}
+                      placeholder="https://res.cloudinary.com/..."
+                      className="w-full text-[11px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
                 <button
                   type="button"
@@ -1252,7 +1684,7 @@ export const InventoryManagement = () => {
             <div className="p-4 border-b border-slate-100 bg-[#0A4076] text-white flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <Eye className="w-4 h-4 text-sky-300" />
-                <h3 className="text-sm font-bold">Product Details: {selectedItem.itemCode}</h3>
+                <h3 className="text-sm font-bold text-white!">Product Details: {selectedItem.itemCode}</h3>
               </div>
               <button
                 type="button"
@@ -1265,13 +1697,18 @@ export const InventoryManagement = () => {
 
             <div className="p-5 space-y-4">
               <div className="flex items-center space-x-3.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1.5 flex items-center justify-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPreviewImageItem(selectedItem)}
+                  title="Click to view full image"
+                  className="w-16 h-16 rounded-lg bg-white border border-slate-200 p-1.5 flex items-center justify-center shrink-0 cursor-zoom-in hover:ring-2 hover:ring-indigo-400 transition"
+                >
                   <img
                     src={getProductImage(selectedItem)}
                     alt={selectedItem.itemName}
                     className="w-full h-full object-contain"
                   />
-                </div>
+                </button>
                 <div>
                   <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
                     {selectedItem.itemCode}
@@ -1322,7 +1759,31 @@ export const InventoryManagement = () => {
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
+            <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end space-x-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedItem;
+                  setIsViewModalOpen(false);
+                  openAddStockModal(target);
+                }}
+                className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Stock</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedItem;
+                  setIsViewModalOpen(false);
+                  openEditModal(target);
+                }}
+                className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 text-slate-800 hover:bg-slate-300 cursor-pointer"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>Edit Product</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsViewModalOpen(false)}
@@ -1408,6 +1869,167 @@ export const InventoryManagement = () => {
                 Download Sample CSV
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 6: ADD STOCK QTY (STOCK INWARD) */}
+      {/* ========================================================================= */}
+      {isAddStockModalOpen && selectedItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#0A4076] flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-white!">Add Stock Qty</h3>
+                <p className="text-[11px] text-blue-100 mt-0.5">
+                  {selectedItem.itemCode} — {selectedItem.itemName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddStockModalOpen(false)}
+                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddStockSubmit} className="p-5 space-y-4">
+              {addStockForm.error && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                  {addStockForm.error}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Current Stock</span>
+                  <span className="text-base font-black text-slate-900">
+                    {selectedItem.currentStock || 0} {selectedItem.uom || 'Nos'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-emerald-600 block">New Total After Add</span>
+                  <span className="text-base font-black text-emerald-700">
+                    {(selectedItem.currentStock || 0) + (Number(addStockForm.quantity) || 0)} {selectedItem.uom || 'Nos'}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Quantity to Add ({selectedItem.uom || 'Nos'}) *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={addStockForm.quantity}
+                  onChange={(e) => setAddStockForm((p) => ({ ...p, quantity: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Supplier</label>
+                  <input
+                    type="text"
+                    value={addStockForm.supplier}
+                    onChange={(e) => setAddStockForm((p) => ({ ...p, supplier: e.target.value }))}
+                    placeholder="Supplier name"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">GRN / Ref No.</label>
+                  <input
+                    type="text"
+                    value={addStockForm.referenceNumber}
+                    onChange={(e) => setAddStockForm((p) => ({ ...p, referenceNumber: e.target.value }))}
+                    placeholder="Optional ref"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Remarks</label>
+                <input
+                  type="text"
+                  value={addStockForm.remarks}
+                  onChange={(e) => setAddStockForm((p) => ({ ...p, remarks: e.target.value }))}
+                  placeholder="e.g. New batch received"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddStockModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addStockForm.submitting}
+                  className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{addStockForm.submitting ? 'Adding...' : 'Add Stock Qty'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* FULL-SIZE PRODUCT IMAGE LIGHTBOX */}
+      {previewImageItem && (
+        <div
+          onClick={() => setPreviewImageItem(null)}
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 cursor-default"
+          >
+            <div className="px-5 py-3.5 bg-[#0A4076] flex items-center justify-between">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <span className="px-2 py-0.5 rounded bg-white/15 text-white font-mono text-xs font-bold">
+                  {previewImageItem.itemCode}
+                </span>
+                <h3 className="text-sm font-bold text-white! truncate">
+                  {previewImageItem.itemName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewImageItem(null)}
+                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+                title="Close preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="bg-white p-6 flex items-center justify-center">
+              <img
+                src={getProductImage(previewImageItem)}
+                alt={previewImageItem.itemName}
+                className="max-h-[70vh] w-auto object-contain rounded-lg"
+                onError={(e) => {
+                  e.target.src = DEFAULT_PRODUCT_IMAGE;
+                }}
+              />
+            </div>
+            {previewImageItem.specification && (
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+                <strong className="text-slate-800">Specification:</strong> {previewImageItem.specification}
+              </div>
+            )}
           </div>
         </div>
       )}

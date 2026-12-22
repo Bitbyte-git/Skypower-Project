@@ -3,7 +3,8 @@ import {
   createQuotation,
   reviseQuotation,
   getQuotations,
-  getQuotationById
+  getQuotationById,
+  updateQuotationStatus
 } from '../controllers/quotationController.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { USER_ROLES } from '../constants/roles.js';
@@ -23,6 +24,7 @@ router.get('/:id', getQuotationById);
 // Sales, Manager & Admin quotation generation & revisions
 router.post('/', requireRoles([USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.SALES]), validate(createQuotationSchema), createQuotation);
 router.post('/:id/revise', requireRoles([USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.SALES]), validate(reviseQuotationSchema), reviseQuotation);
+router.patch('/:id/status', requireRoles([USER_ROLES.ADMIN, USER_ROLES.MANAGER, USER_ROLES.SALES]), updateQuotationStatus);
 
 export default router;
 
