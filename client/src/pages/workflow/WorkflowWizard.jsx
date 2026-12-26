@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useParams } from 'react-router-dom';
 import { WorkflowProvider, useWorkflow } from '../../context/WorkflowContext';
 import { Step1ClientRegister } from './steps/Step1ClientRegister';
 import { Step2ProjectDetails } from './steps/Step2ProjectDetails';
@@ -7,7 +7,7 @@ import { Step3AddProducts } from './steps/Step3AddProducts';
 import { Step4PricingOffering } from './steps/Step4PricingOffering';
 import { Step5OfferingManagement } from './steps/Step5OfferingManagement';
 import { Step6SendToPOTeam } from './steps/Step6SendToPOTeam';
-import { Check, ArrowRight } from 'lucide-react';
+import { Check, ArrowRight, RotateCcw } from 'lucide-react';
 
 const stepsMeta = [
   { step: 1, label: 'Client', fullLabel: '1. Client' },
@@ -19,7 +19,7 @@ const stepsMeta = [
 ];
 
 const WizardContent = () => {
-  const { currentStep, goToStep } = useWorkflow();
+  const { currentStep, goToStep, enquiryId, ern, resetWorkflow } = useWorkflow();
 
   // Scroll to top whenever step changes
   useEffect(() => {
@@ -52,18 +52,19 @@ const WizardContent = () => {
             const isCompleted = currentStep > s.step;
             const isCurrent = currentStep === s.step;
             const isFuture = currentStep < s.step;
+            const canGoBackToStep = isCompleted && currentStep < 5;
 
             return (
               <React.Fragment key={s.step}>
                 <div
                   onClick={() => {
-                    // Allow navigating backwards or to completed steps
-                    if (isCompleted) {
+                    // Allow navigating backwards only before Step 5 (Offering)
+                    if (canGoBackToStep) {
                       goToStep(s.step);
                     }
                   }}
                   className={`flex items-center space-x-2 shrink-0 transition-all ${
-                    isCompleted ? 'cursor-pointer hover:opacity-85' : ''
+                    canGoBackToStep ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
                   }`}
                 >
                   {/* Step Badge */}
@@ -111,6 +112,17 @@ const WizardContent = () => {
               </React.Fragment>
             );
           })}
+          {(currentStep > 1 || enquiryId || ern) && (
+            <button
+              type="button"
+              onClick={resetWorkflow}
+              title="Clear current draft and start a new enquiry from Step 1"
+              className="ml-auto shrink-0 flex items-center space-x-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px] font-bold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>New Enquiry</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -132,13 +144,14 @@ const WizardContent = () => {
 
 export const WorkflowWizard = () => {
   const [searchParams] = useSearchParams();
-  const enquiryId = searchParams.get('enquiryId') || searchParams.get('id') || '';
+  const { id: routeId } = useParams();
+  const enquiryId = routeId || searchParams.get('enquiryId') || searchParams.get('id') || '';
   const mode = searchParams.get('mode') || '';
 
   return (
     // key forces a full remount when switching between new workflow, mode, or loading an existing enquiry,
     // which guarantees useState([]) re-runs and opens cleanly on Step 1.
-    <WorkflowProvider key={`${enquiryId || 'new'}-${mode}`} initialEnquiryId={enquiryId || null}>
+    <WorkflowProvider key={`${enquiryId || 'new'}-${mode}`} initialEnquiryId={enquiryId || null} initialMode={mode}>
       <WizardContent />
     </WorkflowProvider>
   );

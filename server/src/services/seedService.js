@@ -554,29 +554,8 @@ export const seedDefaultStockIfEmpty = async () => {
 
 export const syncPendingEnquiries = async () => {
   try {
-    // 1. Find any enquiries currently marked 'Draft' that have products or a project name from sales
-    const draftEnquiries = await Enquiry.find({
-      approvalStatus: APPROVAL_STATUSES.DRAFT,
-      $or: [
-        { 'products.0': { $exists: true } },
-        { 'project.projectName': { $exists: true, $ne: '' } },
-        { expectedProjectValue: { $gt: 0 } },
-        { 'commercialPricing.totalAmount': { $gt: 0 } }
-      ]
-    });
-
-    for (const enq of draftEnquiries) {
-      enq.approvalStatus = APPROVAL_STATUSES.PENDING_APPROVAL;
-      if (!enq.expectedProjectValue && enq.commercialPricing?.totalAmount) {
-        enq.expectedProjectValue = enq.commercialPricing.totalAmount;
-      }
-      await enq.save();
-      try {
-        await initializeProjectWorkflow(enq);
-      } catch (eWf) {}
-    }
-
-    // 2. Ensure all enquiries have expectedProjectValue populated and have ProjectWorkflow
+    // 1. Ensure all enquiries have expectedProjectValue populated and have ProjectWorkflow
+    // (Do NOT auto-promote 'Draft' enquiries to 'Pending Approval' — Sales must explicitly submit in Step 5)
     const allEnquiries = await Enquiry.find();
     for (const enq of allEnquiries) {
       let needsSave = false;

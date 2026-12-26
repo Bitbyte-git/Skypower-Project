@@ -233,14 +233,17 @@ export const EnquiryDetails = () => {
             <Printer className="w-4 h-4 mr-1.5 text-slate-500" /> Print Docket
           </button>
 
-          {/* Edit / Resubmit (If Draft or Returned) */}
-          {(enquiry.approvalStatus === 'Draft' || enquiry.approvalStatus === 'Returned for Correction') && (
+          {/* Edit / Resubmit (If Draft, Returned, or Rejected) */}
+          {(enquiry.approvalStatus === 'Draft' ||
+            enquiry.approvalStatus === 'Returned for Correction' ||
+            enquiry.approvalStatus === 'Rejected') && (
             <>
               <Link
                 to={`/enquiries/${enquiry._id}/edit`}
                 className="inline-flex items-center px-4 py-2 border border-slate-300 text-xs font-bold rounded-xl bg-white text-slate-700 hover:border-[#1E5BB8] hover:text-[#1E5BB8] shadow-2xs transition-all cursor-pointer"
               >
-                <Edit className="w-4 h-4 mr-1.5" /> Edit Requisition
+                <Edit className="w-4 h-4 mr-1.5" />
+                {enquiry.approvalStatus === 'Rejected' ? 'Edit & Rework' : 'Edit Requisition'}
               </Link>
               <button
                 type="button"
@@ -321,7 +324,7 @@ export const EnquiryDetails = () => {
               <Sparkles className="w-4 h-4 mr-1.5" />
               Confirm Order &amp; Handover to R&amp;D
             </Link>
-          ) : (enquiry.poSubmission?.isSubmittedToPO || enquiry.hasActiveWorkflow || enquiry.hasSalesOrder || enquiry.handoverDetails?.isHandedOver || enquiry.commercialStatus === 'Won') ? (
+          ) : enquiry.approvalStatus !== 'Rejected' && (enquiry.poSubmission?.isSubmittedToPO || enquiry.hasActiveWorkflow || enquiry.hasSalesOrder || enquiry.handoverDetails?.isHandedOver || enquiry.commercialStatus === 'Won') ? (
             <span className="inline-flex items-center px-3.5 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold rounded-xl">
               <CheckCircle2 className="w-4 h-4 mr-1.5" />
               Sent to PO Team &amp; In Pipeline

@@ -37,6 +37,7 @@ export const Step6SendToPOTeam = () => {
     approveAsAdmin,
     prevStep,
     goToStep,
+    resetWorkflow,
     saving,
     error,
     setError
@@ -222,6 +223,14 @@ export const Step6SendToPOTeam = () => {
                 <span>View PO Tracking</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
+
+              <button
+                type="button"
+                onClick={resetWorkflow}
+                className="px-5 py-2.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
+              >
+                <span>Start New Enquiry</span>
+              </button>
             </div>
           </div>
         ) : !isApproved ? (
@@ -353,16 +362,7 @@ export const Step6SendToPOTeam = () => {
             </div>
 
             {/* Action Bar */}
-            <div className="pt-6 border-t border-slate-100 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={prevStep}
-                className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors flex items-center space-x-1.5 cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back to Step 5</span>
-              </button>
-
+            <div className="pt-6 border-t border-slate-100 flex items-center justify-end">
               <button
                 type="button"
                 disabled={true}
@@ -449,16 +449,7 @@ export const Step6SendToPOTeam = () => {
             </div>
 
             {/* Action Bar */}
-            <div className="pt-6 border-t border-slate-100 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={prevStep}
-                className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors flex items-center space-x-1.5 cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
-              </button>
-
+            <div className="pt-6 border-t border-slate-100 flex items-center justify-end">
               <button
                 type="button"
                 onClick={handleFinalize}

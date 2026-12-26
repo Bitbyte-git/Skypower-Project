@@ -385,8 +385,24 @@ export const EnquiriesList = ({ presetStatus = '' }) => {
                     </td>
 
                     {/* 5. Admin Approval Gate Badge */}
-                    <td className="py-3 px-3.5 whitespace-nowrap align-middle">
-                      <StatusBadge status={enq.approvalStatus} />
+                    <td className="py-3 px-3.5 align-middle">
+                      <div className="space-y-1">
+                        <StatusBadge status={enq.approvalStatus} />
+                        {(enq.approvalStatus === 'Rejected' || enq.approvalStatus === 'Returned for Correction') && enq.enquiryRemarks && (
+                          <div
+                            className={`max-w-[230px] px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-normal ${
+                              enq.approvalStatus === 'Rejected'
+                                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                : 'bg-orange-50 border-orange-200 text-orange-900'
+                            }`}
+                          >
+                            <span className="font-black uppercase text-[9px] block">
+                              {enq.approvalStatus === 'Rejected' ? 'Rejection Note:' : 'Return Note:'}
+                            </span>
+                            {enq.enquiryRemarks}
+                          </div>
+                        )}
+                      </div>
                     </td>
 
                     {/* 6. Commercial Status Badge */}
@@ -417,14 +433,18 @@ export const EnquiriesList = ({ presetStatus = '' }) => {
                           <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
                         </Link>
 
-                        {/* Edit for Returned Enquiries */}
-                        {enq.approvalStatus === 'Returned for Correction' && (
+                        {/* Edit for Returned or Rejected Enquiries */}
+                        {(enq.approvalStatus === 'Returned for Correction' || enq.approvalStatus === 'Rejected') && (
                           <Link
                             to={`/enquiries/${enq._id}/edit`}
-                            className="inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-bold bg-[#FFF5EE] hover:bg-[#EE6F2D] text-[#EE6F2D] hover:text-white border border-[#FCDCC9] hover:border-[#EE6F2D] shadow-2xs transition-all duration-200"
+                            className={`inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-bold border shadow-2xs transition-all duration-200 ${
+                              enq.approvalStatus === 'Rejected'
+                                ? 'bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border-rose-200 hover:border-rose-600'
+                                : 'bg-[#FFF5EE] hover:bg-[#EE6F2D] text-[#EE6F2D] hover:text-white border-[#FCDCC9] hover:border-[#EE6F2D]'
+                            }`}
                           >
                             <RotateCcw className="w-3.5 h-3.5 mr-1" />
-                            Correct &amp; Resubmit
+                            {enq.approvalStatus === 'Rejected' ? 'Edit & Rework' : 'Correct & Resubmit'}
                           </Link>
                         )}
                       </div>

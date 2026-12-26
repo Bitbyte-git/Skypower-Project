@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { getFileUrl } from '../../api/client';
+import { clearSavedWorkflowState } from '../../context/WorkflowContext';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ActionKpiCard } from '../../components/ActionKpiCard';
 import { getPriorityForCustomerType, getPriorityBadgeStyle } from '../../constants/customerPriority';
@@ -24,7 +25,8 @@ import {
   X,
   ExternalLink,
   ChevronRight,
-  Briefcase
+  Briefcase,
+  XCircle
 } from 'lucide-react';
 
 export const SalesDashboard = () => {
@@ -178,6 +180,8 @@ export const SalesDashboard = () => {
       ) {
         return false;
       }
+    } else if (activeFilter === 'REJECTED') {
+      if (enq.approvalStatus !== 'Rejected') return false;
     } else if (activeFilter === 'WON') {
       if (enq.commercialStatus !== 'Won') return false;
     }
@@ -245,6 +249,14 @@ export const SalesDashboard = () => {
           badgeClass: 'bg-orange-100 text-[#EE6F2D] border-orange-300',
           masterUrl: '/enquiries?status=returned'
         };
+      case 'REJECTED':
+        return {
+          title: 'Rejected Enquiries',
+          subtitle: 'Requisitions rejected by Executive Admin with mandatory remarks',
+          badgeText: `${filteredEnquiries.length} Rejected`,
+          badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+          masterUrl: '/enquiries?status=rejected'
+        };
       case 'DRAFT':
         return {
           title: 'Draft Requisitions',
@@ -292,6 +304,7 @@ export const SalesDashboard = () => {
         <div className="flex items-center space-x-3">
           <Link
             to="/workflow?mode=existing"
+            onClick={clearSavedWorkflowState}
             className="inline-flex items-center px-4 py-2.5 border text-xs font-bold rounded-xl bg-white hover:-translate-y-0.5 transition-all shadow-2xs cursor-pointer"
             style={{ borderColor: '#DCE7F3', color: '#062B59' }}
           >
@@ -300,6 +313,7 @@ export const SalesDashboard = () => {
           </Link>
           <Link
             to="/workflow?mode=new"
+            onClick={clearSavedWorkflowState}
             className="inline-flex items-center px-4 py-2.5 btn-accent text-white text-xs font-black rounded-xl shadow-md cursor-pointer hover:-translate-y-0.5 transition-all"
           >
             <FilePlus2 className="w-4 h-4 mr-2" />
@@ -396,7 +410,7 @@ export const SalesDashboard = () => {
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           <ActionKpiCard
             title="My Enquiries"
             count={m.myEnquiries || 0}
@@ -445,10 +459,20 @@ export const SalesDashboard = () => {
             subtitle="Needs action"
             actionHint="Fix & resubmit returned item"
             needsAction
-            tone="rose"
+            tone="amber"
             icon={RotateCcw}
             active={activeFilter === 'RETURNED'}
             onClick={() => handleCardClick('RETURNED')}
+          />
+          <ActionKpiCard
+            title="Rejected"
+            count={m.rejected || 0}
+            subtitle="Admin rejected"
+            actionHint="View rejection notes"
+            tone="rose"
+            icon={XCircle}
+            active={activeFilter === 'REJECTED'}
+            onClick={() => handleCardClick('REJECTED')}
           />
           <ActionKpiCard
             title="Orders Won"
@@ -858,6 +882,20 @@ export const SalesDashboard = () => {
               </button>
 
               <button
+                onClick={() => setActiveFilter('REJECTED')}
+                className={`px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer flex items-center space-x-1 ${
+                  activeFilter === 'REJECTED'
+                    ? 'bg-rose-600 text-white shadow-2xs'
+                    : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                }`}
+              >
+                <span>Rejected</span>
+                <span className={`text-[11px] px-1.5 py-0.2 rounded-full font-black ${activeFilter === 'REJECTED' ? 'bg-rose-800 text-white' : 'bg-rose-200 text-rose-900'}`}>
+                  {m.rejected || 0}
+                </span>
+              </button>
+
+              <button
                 onClick={() => setActiveFilter('DRAFT')}
                 className={`px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer flex items-center space-x-1 ${
                   activeFilter === 'DRAFT'
@@ -964,6 +1002,7 @@ export const SalesDashboard = () => {
               ) : (
                 filteredEnquiries.map((enq) => {
                   const isApproved = enq.approvalStatus === 'Approved';
+                  const isRejected = enq.approvalStatus === 'Rejected';
                   const isPending =
                     enq.approvalStatus === 'Pending Approval' ||
                     enq.approvalStatus === 'Submitted for Approval' ||
@@ -1057,6 +1096,8 @@ export const SalesDashboard = () => {
                             status={
                               isApproved
                                 ? 'Approved'
+                                : isRejected
+                                ? 'Rejected'
                                 : isReturned
                                 ? 'Returned'
                                 : isPending
@@ -1070,6 +1111,12 @@ export const SalesDashboard = () => {
                               {enq.returnNote || enq.enquiryRemarks || 'Returned by Admin for correction'}
                             </div>
                           )}
+                          {isRejected && (
+                            <div className="max-w-[260px] px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-900">
+                              <span className="font-black uppercase text-[10px] text-rose-700 block">Rejection Note:</span>
+                              {enq.rejectionNote || enq.returnNote || enq.enquiryRemarks || 'Rejected by Executive Admin'}
+                            </div>
+                          )}
                         </div>
                       </td>
 
@@ -1078,7 +1125,9 @@ export const SalesDashboard = () => {
                         <div className="space-y-1">
                           <StatusBadge
                             status={
-                              enq.workflowStatus === 'Completed'
+                              isRejected
+                                ? 'Rejected'
+                                : enq.workflowStatus === 'Completed'
                                 ? 'Completed'
                                 : isApproved && enq.commercialStatus === 'Won'
                                 ? 'Won'
@@ -1159,6 +1208,10 @@ export const SalesDashboard = () => {
             <span className="flex items-center space-x-1.5">
               <span className="w-2 h-2 rounded-full bg-[#EE6F2D]" />
               <span>Returned: {m.returned || 0}</span>
+            </span>
+            <span className="flex items-center space-x-1.5">
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              <span>Rejected: {m.rejected || 0}</span>
             </span>
           </div>
         </div>

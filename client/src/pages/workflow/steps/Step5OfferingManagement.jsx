@@ -58,6 +58,7 @@ export const Step5OfferingManagement = () => {
   const [successMsg, setSuccessMsg] = useState('');
   const [showRevisionModal, setShowRevisionModal] = useState(false);
   const [revisionSummary, setRevisionSummary] = useState('');
+  const [revisionReasonError, setRevisionReasonError] = useState('');
 
   // ── Revision modal state: seed from actual pricing & products ──
   const [bulkDiscountType, setBulkDiscountType] = useState('percent'); // 'percent' | 'amount'
@@ -66,27 +67,27 @@ export const Step5OfferingManagement = () => {
   const [newForBasis, setNewForBasis] = useState('Client Own Transport');
   const [revisedProducts, setRevisedProducts] = useState([]);
   const [showAddProductInline, setShowAddProductInline] = useState(false);
-  const defaultRevRate = getStandardUnitPrice('11 kV', '630 A', 'Indoor');
-  const [newProductForm, setNewProductForm] = useState({
-    productName: 'VCB Switchboard',
-    kilovolt: '11 kV',
-    ampere: '630 A',
+  const EMPTY_REV_PRODUCT = {
+    productName: '',
+    kilovolt: '',
+    ampere: '',
     kiloampere: '26.3 kA',
     durationSec: 'For 3 Sec',
-    usage: 'Indoor',
+    usage: '',
     ebMetering: 'Transformer Control',
     quantity: 1,
-    basicPrice: defaultRevRate
-  });
+    basicPrice: 0
+  };
+  const [newProductForm, setNewProductForm] = useState(EMPTY_REV_PRODUCT);
 
   const handleNewProductCategoryChange = (field, value) => {
     const updated = { ...newProductForm, [field]: value };
-    const autoRate = getStandardUnitPrice(
-      field === 'kilovolt' ? value : updated.kilovolt,
-      field === 'ampere' ? value : updated.ampere,
-      field === 'usage' ? value : updated.usage
-    );
-    updated.basicPrice = autoRate;
+    const kv = field === 'kilovolt' ? value : updated.kilovolt;
+    const amp = field === 'ampere' ? value : updated.ampere;
+    const usage = field === 'usage' ? value : updated.usage;
+    if (kv && amp && usage) {
+      updated.basicPrice = getStandardUnitPrice(kv, amp, usage);
+    }
     setNewProductForm(updated);
   };
 
@@ -133,6 +134,7 @@ export const Step5OfferingManagement = () => {
 
   const openRevisionModal = () => {
     setError('');
+    setRevisionReasonError('');
     setRevisionSummary('');
     setBulkDiscountValue('');
     setBulkDiscountType('percent');
@@ -249,6 +251,9 @@ export const Step5OfferingManagement = () => {
 
   const handleAddRevProductSubmit = (e) => {
     e.preventDefault();
+    if (!newProductForm.productName || !newProductForm.kilovolt || !newProductForm.ampere || !newProductForm.usage) {
+      return;
+    }
     const desc = `${newProductForm.kilovolt}, ${newProductForm.ampere}, ${newProductForm.kiloampere}, ${newProductForm.durationSec}, ${newProductForm.usage} ${newProductForm.productName} (${newProductForm.ebMetering})`;
     const bp = Number(newProductForm.basicPrice) || (Number(pricing.basicPrice) || 50000);
     const qty = Math.max(1, Number(newProductForm.quantity) || 1);
@@ -263,6 +268,7 @@ export const Step5OfferingManagement = () => {
       totalBasicPrice: bp * qty
     };
     setRevisedProducts((prev) => [...prev, newProd]);
+    setNewProductForm(EMPTY_REV_PRODUCT);
     setShowAddProductInline(false);
   };
 
@@ -420,16 +426,17 @@ export const Step5OfferingManagement = () => {
 
   const handleCreateRevisionSubmit = async (e) => {
     e.preventDefault();
+    if (!revisionSummary.trim()) {
+      setRevisionReasonError('Revision Reason / Change Summary is mandatory.');
+      return;
+    }
+    setRevisionReasonError('');
     if (revisedProducts.length === 0) {
       setError('Please configure at least one product in this revision.');
       return;
     }
 
-    const effectiveSummary = revisionSummary.trim() || (
-      revisionPreview.totalDiscount > 0
-        ? `Commercial revision with ₹ ${revisionPreview.totalDiscount.toLocaleString('en-IN')} total price reduction across products`
-        : `Commercial revision with ${revisedProducts.length} product(s) (Total ${revisionPreview.totalUnits} units)`
-    );
+    const effectiveSummary = revisionSummary.trim();
 
     try {
       const finalRevisedProducts = revisionPreview.evaluatedProducts.map((p) => {
@@ -684,9 +691,10 @@ export const Step5OfferingManagement = () => {
                 <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                   <th className="py-2.5 px-3 w-24">Version</th>
                   <th className="py-2.5 px-4">Date &amp; Time</th>
+                  <th className="py-2.5 px-4">Revision Notes</th>
                   <th className="py-2.5 px-4 text-right">Total Amount (₹)</th>
                   <th className="py-2.5 px-3 text-center w-28">Status</th>
-                  <th className="py-2.5 px-4 text-center w-36">Actions</th>
+                  <th className="py-2.5 px-4 text-center w-24">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
@@ -714,8 +722,17 @@ export const Step5OfferingManagement = () => {
                       <td className="py-3 px-3">
                         <span className="font-mono font-black text-[#1E5BB8]">{rev.versionId}</span>
                       </td>
-                      <td className="py-3 px-4 text-slate-600">{dateStr}</td>
-                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{dateStr}</td>
+                      <td className="py-3 px-4 text-slate-700 max-w-xs">
+                        {rev.changeSummary ? (
+                          <span className="inline-block px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium">
+                            {rev.changeSummary}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">Initial offering</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                         ₹ {Number(rev.totalAmount || pricing.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td className="py-3 px-3 text-center">{getStatusBadge(isCurrent ? 'Current' : rev.status)}</td>
@@ -820,10 +837,18 @@ export const Step5OfferingManagement = () => {
                       type="text"
                       placeholder="e.g. Client requested 3% price reduction or quantity amendment"
                       value={revisionSummary}
-                      onChange={(e) => setRevisionSummary(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
+                      onChange={(e) => {
+                        setRevisionSummary(e.target.value);
+                        if (e.target.value.trim()) setRevisionReasonError('');
+                      }}
+                      className={`w-full px-3 py-2 text-xs rounded-lg border focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D] ${
+                        revisionReasonError ? 'border-rose-400 bg-rose-50/30' : 'border-slate-300'
+                      }`}
                       autoFocus
                     />
+                    {revisionReasonError && (
+                      <p className="text-[11px] font-semibold text-rose-600">{revisionReasonError}</p>
+                    )}
                   </div>
 
                   {/* ============================================================
@@ -1035,10 +1060,12 @@ export const Step5OfferingManagement = () => {
                               onChange={(e) => setNewProductForm({ ...newProductForm, productName: e.target.value })}
                               className="w-full px-2 py-1 text-xs rounded border border-slate-300 bg-white"
                             >
+                              <option value="">-- Select Product --</option>
                               <option value="VCB Switchboard">VCB Switchboard</option>
                               <option value="Custom">Custom</option>
                             </select>
                           </div>
+                          {newProductForm.productName && (
                           <div>
                             <label className="block text-[10px] font-semibold text-slate-600">Kilovolt</label>
                             <select
@@ -1046,11 +1073,14 @@ export const Step5OfferingManagement = () => {
                               onChange={(e) => handleNewProductCategoryChange('kilovolt', e.target.value)}
                               className="w-full px-2 py-1 text-xs rounded border border-slate-300 bg-white"
                             >
+                              <option value="">-- Select Kilovolt --</option>
                               <option value="11 kV">11 kV</option>
                               <option value="22 kV">22 kV</option>
                               <option value="33 kV">33 kV</option>
                             </select>
                           </div>
+                          )}
+                          {newProductForm.productName && newProductForm.kilovolt && (
                           <div>
                             <label className="block text-[10px] font-semibold text-slate-600">Ampere</label>
                             <select
@@ -1058,11 +1088,14 @@ export const Step5OfferingManagement = () => {
                               onChange={(e) => handleNewProductCategoryChange('ampere', e.target.value)}
                               className="w-full px-2 py-1 text-xs rounded border border-slate-300 bg-white"
                             >
+                              <option value="">-- Select Ampere --</option>
                               <option value="630 A">630 A</option>
                               <option value="800 A">800 A</option>
                               <option value="1250 A">1250 A</option>
                             </select>
                           </div>
+                          )}
+                          {newProductForm.productName && newProductForm.kilovolt && newProductForm.ampere && (
                           <div>
                             <label className="block text-[10px] font-semibold text-slate-600">Usage</label>
                             <select
@@ -1070,10 +1103,14 @@ export const Step5OfferingManagement = () => {
                               onChange={(e) => handleNewProductCategoryChange('usage', e.target.value)}
                               className="w-full px-2 py-1 text-xs rounded border border-slate-300 bg-white"
                             >
+                              <option value="">-- Select Usage --</option>
                               <option value="Indoor">Indoor</option>
                               <option value="Outdoor">Outdoor</option>
                             </select>
                           </div>
+                          )}
+                          {newProductForm.productName && newProductForm.kilovolt && newProductForm.ampere && newProductForm.usage && (
+                          <>
                           <div>
                             <label className="block text-[10px] font-semibold text-slate-600">Quantity</label>
                             <input
@@ -1093,15 +1130,21 @@ export const Step5OfferingManagement = () => {
                               className="w-full px-2 py-1 text-xs rounded border border-slate-300 bg-white font-bold font-mono"
                             />
                           </div>
+                          </>
+                          )}
                         </div>
                         <div className="flex justify-end space-x-2 pt-1">
                           <button
                             type="button"
-                            onClick={() => setShowAddProductInline(false)}
+                            onClick={() => {
+                              setNewProductForm(EMPTY_REV_PRODUCT);
+                              setShowAddProductInline(false);
+                            }}
                             className="px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200 rounded cursor-pointer"
                           >
                             Cancel
                           </button>
+                          {newProductForm.productName && newProductForm.kilovolt && newProductForm.ampere && newProductForm.usage && (
                           <button
                             type="button"
                             onClick={handleAddRevProductSubmit}
@@ -1109,6 +1152,7 @@ export const Step5OfferingManagement = () => {
                           >
                             Add to Revision
                           </button>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1243,7 +1287,11 @@ export const Step5OfferingManagement = () => {
                 </div>
 
                 {/* Sticky Action Footer */}
-                <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end space-x-2 shrink-0 rounded-b-xl">
+                <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0 rounded-b-xl">
+                  <div className="text-[11px] font-bold text-rose-600">
+                    {revisionReasonError || error || ''}
+                  </div>
+                  <div className="flex items-center justify-end space-x-2">
                   <button
                     type="button"
                     onClick={() => setShowRevisionModal(false)}
@@ -1258,6 +1306,7 @@ export const Step5OfferingManagement = () => {
                   >
                     {saving ? 'Creating Revision...' : 'Generate New Revision'}
                   </button>
+                  </div>
                 </div>
               </form>
             </div>
@@ -1265,18 +1314,7 @@ export const Step5OfferingManagement = () => {
         )}
 
         {/* Action Bar */}
-        <div className="pt-6 border-t border-slate-100 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={prevStep}
-            disabled={!isAdmin && ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'].includes(approvalStatus)}
-            title={!isAdmin && ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'].includes(approvalStatus) ? 'Locked after submission to Admin' : 'Go back to previous step'}
-            className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors flex items-center space-x-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
-          </button>
-
+        <div className="pt-6 border-t border-slate-100 flex items-center justify-end">
           {approvalStatus === 'Approved' ? (
             <button
               type="button"

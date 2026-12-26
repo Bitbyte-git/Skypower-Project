@@ -18,7 +18,9 @@ export const OrderTrackingView = () => {
     user?.role === 'PO_TEAM' ||
     user?.role === 'DESIGN_ENGINEER';
   const hideCommercialAmounts =
-    hideCommercialAndClient ||
+    user?.role === 'STOCK_ADMIN' ||
+    user?.role === 'MANUFACTURING' ||
+    user?.role === 'DESIGN_ENGINEER' ||
     user?.role === 'INSTALLATION' ||
     user?.role === 'DELIVERY' ||
     user?.role === 'QUALITY_TESTING';

@@ -129,15 +129,21 @@ export const Step1ClientRegister = () => {
     const errs = {};
     if (!formValues.name.trim()) {
       errs.name = 'Name is required.';
+    } else if (/[^a-zA-Z\s.]/.test(formValues.name.trim())) {
+      errs.name = 'Name can only contain letters, spaces, and "." (no numbers or special characters).';
     }
     if (!formValues.companyName.trim()) {
       errs.companyName = 'Company Name is required.';
+    } else if (/[^a-zA-Z0-9\s&.,()-]/.test(formValues.companyName.trim())) {
+      errs.companyName = 'Company Name can only contain letters, numbers, spaces, and & . , - ( ).';
     }
     if (!formValues.customerType) {
       errs.customerType = 'Customer Type is required.';
     }
     if (!formValues.contactPerson.trim()) {
       errs.contactPerson = 'Contact Person Name is required.';
+    } else if (/[^a-zA-Z\s.]/.test(formValues.contactPerson.trim())) {
+      errs.contactPerson = 'Contact Person Name can only contain letters, spaces, and "." (no numbers or special characters).';
     } else if (formValues.contactPerson.trim().length > 50) {
       errs.contactPerson = 'Contact Person Name cannot exceed 50 characters.';
     }
@@ -338,7 +344,12 @@ export const Step1ClientRegister = () => {
                   type="text"
                   placeholder="e.g. Media Mint"
                   value={formValues.name}
-                  onChange={(e) => setFormValues({ ...formValues, name: e.target.value })}
+                  onChange={(e) =>
+                    setFormValues({
+                      ...formValues,
+                      name: e.target.value.replace(/[^a-zA-Z\s.]/g, '')
+                    })
+                  }
                   className={`w-full px-3.5 py-2.5 text-sm rounded-lg border bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D] transition-colors ${
                     formErrors.name ? 'border-rose-400 bg-rose-50/20' : 'border-slate-300'
                   }`}
@@ -360,7 +371,12 @@ export const Step1ClientRegister = () => {
                   type="text"
                   placeholder="e.g. MEDIA MINT PVT. LTD."
                   value={formValues.companyName}
-                  onChange={(e) => setFormValues({ ...formValues, companyName: e.target.value.toUpperCase() })}
+                  onChange={(e) =>
+                    setFormValues({
+                      ...formValues,
+                      companyName: e.target.value.replace(/[^a-zA-Z0-9\s&.,()-]/g, '').toUpperCase()
+                    })
+                  }
                   className={`w-full px-3.5 py-2.5 text-sm uppercase rounded-lg border bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D] transition-colors ${
                     formErrors.companyName ? 'border-rose-400 bg-rose-50/20' : 'border-slate-300'
                   }`}
@@ -412,7 +428,12 @@ export const Step1ClientRegister = () => {
                   maxLength={50}
                   placeholder="e.g. Ramesh Kumar"
                   value={formValues.contactPerson}
-                  onChange={(e) => setFormValues({ ...formValues, contactPerson: e.target.value })}
+                  onChange={(e) =>
+                    setFormValues({
+                      ...formValues,
+                      contactPerson: e.target.value.replace(/[^a-zA-Z\s.]/g, '')
+                    })
+                  }
                   className={`w-full px-3.5 py-2.5 text-sm rounded-lg border bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D] transition-colors ${
                     formErrors.contactPerson ? 'border-rose-400 bg-rose-50/20' : 'border-slate-300'
                   }`}
@@ -726,7 +747,7 @@ export const Step1ClientRegister = () => {
                       onChange={(e) =>
                         setSelectedExistingClient({
                           ...selectedExistingClient,
-                          companyName: e.target.value.toUpperCase()
+                          companyName: e.target.value.replace(/[^a-zA-Z0-9\s&.,()-]/g, '').toUpperCase()
                         })
                       }
                       className="w-full px-3 py-2 text-xs font-bold uppercase rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"

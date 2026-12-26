@@ -1,6 +1,6 @@
 import pdfMake from 'pdfmake/build/pdfmake';
 import * as pdfFonts from 'pdfmake/build/vfs_fonts';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
 import { numberToWords } from './numberToWords';
 
 // Initialize fonts
@@ -53,7 +53,14 @@ export async function downloadEnquiryPDF(enquiryData) {
   const cleanRef = ern.replace(/^ERN-/, '');
   const versionTag = enquiryData.versionId || enquiryData.currentOfferingVersion || 'OFR-001';
   const clientIdTag = enquiryData.clientCustomId || enquiryData.clientId?.clientId || enquiryData.client?.clientId || 'SP-CL-2026-0001';
-  const refCode = `SKY/MKT/11 /${cleanRef}/2026-27 - ${versionTag}`;
+  const rejectionCount = Number(enquiryData.rejectionCount || 0);
+  const isRejectedStatus = enquiryData?.approvalStatus === 'Rejected';
+  const wasRejectedAndResubmitted =
+    !isRejectedStatus && (Boolean(enquiryData.wasRejectedAndResubmitted) || rejectionCount > 0);
+  const reworkCode = wasRejectedAndResubmitted
+    ? `RR-${String(Math.max(1, rejectionCount)).padStart(2, '0')}`
+    : '';
+  const refCode = `SKY/MKT/11 /${cleanRef}/2026-27 - ${versionTag}${reworkCode ? ` [${reworkCode}]` : ''}`;
 
   // Format Date: DD-MM-YYYY
   let offerDateFormatted = '09-09-2026';
@@ -95,14 +102,14 @@ export async function downloadEnquiryPDF(enquiryData) {
   const products = (enquiryData.products && enquiryData.products.length > 0)
     ? enquiryData.products
     : [
-        {
-          productName: 'VCB Switchboard',
-          productDescription: '11KV, 630A, 25kA for 3 sec Outdoor Type Standalone VCB Switchboard (Transformer Control) as per our specification and bill of materials Make(Skypower switchgears)',
-          basicPrice: 315000,
-          quantity: 1,
-          totalBasicPrice: 315000
-        }
-      ];
+      {
+        productName: 'VCB Switchboard',
+        productDescription: '11KV, 630A, 25kA for 3 sec Outdoor Type Standalone VCB Switchboard (Transformer Control) as per our specification and bill of materials Make(Skypower switchgears)',
+        basicPrice: 315000,
+        quantity: 1,
+        totalBasicPrice: 315000
+      }
+    ];
 
   const calculatedSubTotal = products.reduce((acc, p) => {
     const qty = Number(p.quantity || 1);
@@ -139,23 +146,23 @@ export async function downloadEnquiryPDF(enquiryData) {
   const subjectLine = `Sub: Offer Price for supply of ${subjectProductsText} – Reg.,`;
 
   // Transport details — fully dynamic from form data
-  const forBasis        = comm.forBasis || 'Client Own Transport';
-  const transportType   = comm.transportType || 'Up & Down';
-  const transportPrice  = Number(comm.transportPrice || 0);
-  const isClientOwn     = forBasis === 'Client Own Transport';
+  const forBasis = comm.forBasis || 'Client Own Transport';
+  const transportType = comm.transportType || 'Up & Down';
+  const transportPrice = Number(comm.transportPrice || 0);
+  const isClientOwn = forBasis === 'Client Own Transport';
 
   // Point 2 – Price Basis line
   let priceBasisLine;
   if (isClientOwn) {
     priceBasisLine = 'Ex-Works: Salem, Tamil Nadu (Client Own Transport — No freight charged by Sky Power)';
   } else {
-    const tLabel  = transportType === 'One Way' ? 'One Way' : 'Up & Down';
+    const tLabel = transportType === 'One Way' ? 'One Way' : 'Up & Down';
     const tAmount = transportPrice > 0 ? 'Rs. ' + transportPrice.toLocaleString('en-IN') : 'At Actual';
     priceBasisLine = 'Ex-Works: Salem, Tamil Nadu (Transport ' + tLabel + ': ' + tAmount + ')';
   }
 
   // Point 4 – Sales Tax (CGST+SGST vs IGST)
-  const gstType      = comm.gstType || 'INTRA_STATE';
+  const gstType = comm.gstType || 'INTRA_STATE';
   const salesTaxLine = gstType === 'INTRA_STATE'
     ? 'GST @18% extra at actual (CGST 9% + SGST 9%).'
     : 'GST @18% extra at actual (IGST 18%).';
@@ -166,7 +173,7 @@ export async function downloadEnquiryPDF(enquiryData) {
     freightLine = 'Not applicable — client arranges own transport and bears freight / transit insurance.';
   } else {
     const tLabel = transportType === 'One Way' ? 'One Way' : 'Up and Down';
-    freightLine  = transportPrice > 0
+    freightLine = transportPrice > 0
       ? 'Extra at actual / Rs. ' + transportPrice.toLocaleString('en-IN') + ' (' + tLabel + ')'
       : 'Extra at actual';
   }
@@ -181,14 +188,14 @@ export async function downloadEnquiryPDF(enquiryData) {
   const targetDateFormatted = targetDeliveryDate
     ? new Date(targetDeliveryDate).toLocaleDateString('en-GB')
     : null;
-  
+
   let deliveryLine = comm.deliveryTerms || ('Within ' + deliveryWeeks + ' weeks from the date of receipt of approved drawing, our drawing will be submitted within three working days from the date of receipt of purchase order.');
   if (targetDateFormatted && !deliveryLine.includes(targetDateFormatted)) {
     deliveryLine = deliveryLine + ' (Committed Target Delivery Date: ' + targetDateFormatted + ')';
   }
 
   // Point 8 – Warranty months
-  const warrantyMonthsDispatch   = comm.warrantyMonthsDispatch   || 18;
+  const warrantyMonthsDispatch = comm.warrantyMonthsDispatch || 18;
   const warrantyMonthsCommission = comm.warrantyMonthsCommission || 12;
   const warrantyLine = 'We offer a warranty period of ' + warrantyMonthsDispatch + ' Months from the date of dispatch or ' + warrantyMonthsCommission + ' Months from the date of commissioning whichever is earlier';
 
@@ -233,22 +240,70 @@ export async function downloadEnquiryPDF(enquiryData) {
     ]);
   });
 
+  const discountAmount = Number(comm.discountAmount || 0);
+
   // Summary Rows
-  priceTableBody.push(
-    [
-      { text: 'Sub Total', colSpan: 4, alignment: 'right', bold: true, fontSize: 8.5 },
+  if (discountAmount > 0) {
+    priceTableBody.push([
+      { text: 'Discount', colSpan: 4, alignment: 'right', bold: true, fontSize: 8.5 },
       {},
       {},
       {},
-      { text: `Rs. ${subTotal.toLocaleString('en-IN')}`, alignment: 'right', bold: true, fontSize: 8.5 }
-    ],
-    [
+      { text: `- Rs. ${discountAmount.toLocaleString('en-IN')}`, alignment: 'right', bold: true, fontSize: 8.5 }
+    ]);
+  }
+
+  if (!isClientOwn && transportPrice > 0) {
+    const tLabel = transportType === 'One Way' ? 'One Way' : 'Up & Down';
+    priceTableBody.push([
+      { text: `Transport Charges (${tLabel})`, colSpan: 4, alignment: 'right', bold: true, fontSize: 8.5 },
+      {},
+      {},
+      {},
+      { text: `Rs. ${transportPrice.toLocaleString('en-IN')}`, alignment: 'right', bold: true, fontSize: 8.5 }
+    ]);
+  }
+
+  const hasTransport = !isClientOwn && transportPrice > 0;
+  const transportGst = hasTransport ? Math.round(transportPrice * 0.18) : 0;
+  const productsGst = hasTransport ? Math.max(0, gstAmount - transportGst) : gstAmount;
+
+  priceTableBody.push([
+    { text: 'Sub Total', colSpan: 4, alignment: 'right', bold: true, fontSize: 8.5 },
+    {},
+    {},
+    {},
+    { text: `Rs. ${subTotal.toLocaleString('en-IN')}`, alignment: 'right', bold: true, fontSize: 8.5 }
+  ]);
+
+  if (hasTransport) {
+    priceTableBody.push(
+      [
+        { text: '18% GST (Products)', colSpan: 4, alignment: 'right', bold: true, fontSize: 8.5 },
+        {},
+        {},
+        {},
+        { text: `Rs. ${productsGst.toLocaleString('en-IN')}`, alignment: 'right', bold: true, fontSize: 8.5 }
+      ],
+      [
+        { text: '18% GST (Transport)', colSpan: 4, alignment: 'right', bold: true, fontSize: 8.5 },
+        {},
+        {},
+        {},
+        { text: `Rs. ${transportGst.toLocaleString('en-IN')}`, alignment: 'right', bold: true, fontSize: 8.5 }
+      ]
+    );
+  } else {
+    priceTableBody.push([
       { text: '18% GST', colSpan: 4, alignment: 'right', bold: true, fontSize: 8.5 },
       {},
       {},
       {},
       { text: `Rs. ${gstAmount.toLocaleString('en-IN')}`, alignment: 'right', bold: true, fontSize: 8.5 }
-    ],
+    ]);
+  }
+
+  priceTableBody.push(
     [
       { text: 'Total', colSpan: 4, alignment: 'right', bold: true, fontSize: 9 },
       {},
@@ -298,7 +353,10 @@ export async function downloadEnquiryPDF(enquiryData) {
           {
             stack: [
               { text: `REF: ${String(refCode).replace(/\s+\//g, '/')}`, fontSize: 8.5, bold: true, color: '#000000' },
-              { text: `Client ID: ${clientIdTag}  |  Version: ${versionTag}`, fontSize: 8, bold: true, color: '#1E3A5F', margin: [0, 2, 0, 0] }
+              { text: `Client ID: ${clientIdTag}  |  Version: ${versionTag}`, fontSize: 8, bold: true, color: '#1E3A5F', margin: [0, 2, 0, 0] },
+              ...(wasRejectedAndResubmitted
+                ? [{ text: `Rework Code: ${reworkCode} (Rejected & Resubmitted)`, fontSize: 8, bold: true, color: '#B45309', margin: [0, 2, 0, 0] }]
+                : [])
             ]
           },
           {
@@ -328,15 +386,15 @@ export async function downloadEnquiryPDF(enquiryData) {
             : []),
           ...(contactPerson || contactPhone || contactEmail
             ? [{
-                text: [
-                  contactPerson ? `Kind Attn: ${contactPerson}` : '',
-                  contactPhone ? `Ph: ${contactPhone}` : '',
-                  contactEmail ? `Email: ${contactEmail}` : ''
-                ].filter(Boolean).join('  |  '),
-                fontSize: 8,
-                color: '#374151',
-                margin: [0, 1, 0, 0]
-              }]
+              text: [
+                contactPerson ? `Kind Attn: ${contactPerson}` : '',
+                contactPhone ? `Ph: ${contactPhone}` : '',
+                contactEmail ? `Email: ${contactEmail}` : ''
+              ].filter(Boolean).join('  |  '),
+              fontSize: 8,
+              color: '#374151',
+              margin: [0, 1, 0, 0]
+            }]
             : []),
           ...(gstNumber
             ? [{ text: `GSTIN: ${gstNumber}`, fontSize: 8, bold: true, color: '#374151', margin: [0, 1, 0, 0] }]
@@ -546,17 +604,17 @@ export async function downloadEnquiryPDF(enquiryData) {
             columns: [
               stampBase64
                 ? {
-                    image: stampBase64,
-                    width: 68,
-                    margin: [0, 0, 10, 0]
-                  }
+                  image: stampBase64,
+                  width: 68,
+                  margin: [0, 0, 10, 0]
+                }
                 : { text: '' },
               signatureData && typeof signatureData === 'string' && signatureData.startsWith('data:image')
                 ? {
-                    image: signatureData,
-                    width: 95,
-                    margin: [-15, 10, 0, 0]
-                  }
+                  image: signatureData,
+                  width: 95,
+                  margin: [-15, 10, 0, 0]
+                }
                 : { text: '' }
             ],
             margin: [0, 0, 0, 10]
@@ -607,6 +665,13 @@ export async function downloadEnquiryPDF(enquiryData) {
 
       const finalDoc = await PDFDocument.create();
       const embeddedTemplate = await finalDoc.embedPage(templatePage);
+      const footerFont = await finalDoc.embedFont(StandardFonts.Helvetica);
+      const newWebsiteText = 'www.skypowerswitchgears.com';
+      const newWebsiteSize = 10.5;
+      const newWebsiteWidth = footerFont.widthOfTextAtSize(newWebsiteText, newWebsiteSize);
+
+      const isRejected = enquiryData?.approvalStatus === 'Rejected';
+      const boldWatermarkFont = isRejected ? await finalDoc.embedFont(StandardFonts.HelveticaBold) : null;
 
       const contentPages = contentDoc.getPages();
       for (let i = 0; i < contentPages.length; i++) {
@@ -621,6 +686,40 @@ export async function downloadEnquiryPDF(enquiryData) {
           height
         });
 
+        // Reduce center watermark opacity without affecting the top header logo or bottom footer
+        newPage.drawRectangle({
+          x: 20,
+          y: 84,
+          width: width - 40,
+          height: height - 190,
+          color: rgb(1, 1, 1),
+          opacity: 0.65
+        });
+
+        // Divider line between body/page-number and footer
+        newPage.drawLine({
+          start: { x: 42, y: 82 },
+          end: { x: width - 42, y: 82 },
+          thickness: 0.9,
+          color: rgb(0.75, 0.8, 0.88)
+        });
+
+        // Replace legacy footer domain (at x=198.65..392, y=51.984) with https://skypowerswitchgears.com/
+        newPage.drawRectangle({
+          x: 194,
+          y: 48,
+          width: 218,
+          height: 15,
+          color: rgb(1, 1, 1)
+        });
+        newPage.drawText(newWebsiteText, {
+          x: 194 + (218 - newWebsiteWidth) / 2,
+          y: 52,
+          size: newWebsiteSize,
+          font: footerFont,
+          color: rgb(0.92, 0.36, 0.05)
+        });
+
         // Layer 2: Form Content (Page Number, Reference, Table, Clauses, Stamp, Sign)
         newPage.drawPage(embeddedContent, {
           x: 0,
@@ -628,11 +727,51 @@ export async function downloadEnquiryPDF(enquiryData) {
           width,
           height
         });
+
+        // Layer 3: Full-page diagonal REJECTED watermark on every page when enquiry is Rejected
+        if (isRejected && boldWatermarkFont) {
+          const wmText = 'REJECTED';
+          const wmSize = 84;
+          const wmWidth = boldWatermarkFont.widthOfTextAtSize(wmText, wmSize);
+          const angleRad = (30 * Math.PI) / 180;
+          const cx = width / 2;
+          const cy = height / 2;
+          newPage.drawText(wmText, {
+            x: cx - (wmWidth / 2) * Math.cos(angleRad) + (wmSize / 3) * Math.sin(angleRad),
+            y: cy - (wmWidth / 2) * Math.sin(angleRad) - (wmSize / 3) * Math.cos(angleRad),
+            size: wmSize,
+            font: boldWatermarkFont,
+            color: rgb(0.86, 0.08, 0.08),
+            opacity: 0.28,
+            rotate: degrees(30)
+          });
+        }
       }
 
       finalPdfBytes = await finalDoc.save();
     } else {
       finalPdfBytes = new Uint8Array(await contentBlob.arrayBuffer());
+      if (enquiryData?.approvalStatus === 'Rejected') {
+        const fallbackDoc = await PDFDocument.load(finalPdfBytes);
+        const boldWatermarkFont = await fallbackDoc.embedFont(StandardFonts.HelveticaBold);
+        const wmText = 'REJECTED';
+        const wmSize = 84;
+        const wmWidth = boldWatermarkFont.widthOfTextAtSize(wmText, wmSize);
+        const angleRad = (30 * Math.PI) / 180;
+        for (const page of fallbackDoc.getPages()) {
+          const { width: pw, height: ph } = page.getSize();
+          page.drawText(wmText, {
+            x: pw / 2 - (wmWidth / 2) * Math.cos(angleRad) + (wmSize / 3) * Math.sin(angleRad),
+            y: ph / 2 - (wmWidth / 2) * Math.sin(angleRad) - (wmSize / 3) * Math.cos(angleRad),
+            size: wmSize,
+            font: boldWatermarkFont,
+            color: rgb(0.86, 0.08, 0.08),
+            opacity: 0.28,
+            rotate: degrees(30)
+          });
+        }
+        finalPdfBytes = await fallbackDoc.save();
+      }
     }
   } catch (err) {
     console.warn('Could not merge with SPSG-Letterpad.pdf, downloading direct content:', err);

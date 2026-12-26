@@ -7,30 +7,28 @@ import { getStandardUnitPrice, formatIndianCommas, parseIndianCommas } from '../
 export const Step3AddProducts = () => {
   const { products, setProducts, submitStep3Products, prevStep, client, project } = useWorkflow();
 
-  const defaultKv = '11 kV';
-  const defaultAmp = '630 A';
-  const defaultUsage = 'Indoor';
-  const defaultPrice = getStandardUnitPrice(defaultKv, defaultAmp, defaultUsage); // ₹ 50,000
-
-  const [currentProduct, setCurrentProduct] = useState({
-    productName: 'VCB Switchboard',
+  const EMPTY_PRODUCT = {
+    productName: '',
     customProductName: '',
-    kilovolt: defaultKv,
+    kilovolt: '',
     customKilovolt: '',
-    ampere: defaultAmp,
+    ampere: '',
     customAmpere: '',
-    kiloampere: '26.3 kA',
+    kiloampere: '',
     customKiloampere: '',
-    durationSec: 'For 3 Sec',
+    durationSec: '',
     customDurationSec: '',
-    usage: defaultUsage,
-    ebMetering: 'Transformer Control',
+    usage: '',
+    ebMetering: '',
     customEbMetering: '',
     quantity: 1,
-    basicPrice: defaultPrice
-  });
+    basicPrice: 0
+  };
 
-  const [priceInputStr, setPriceInputStr] = useState(formatIndianCommas(defaultPrice));
+  const [currentProduct, setCurrentProduct] = useState(EMPTY_PRODUCT);
+
+  const [priceInputStr, setPriceInputStr] = useState('');
+  const [isPriceManuallyEdited, setIsPriceManuallyEdited] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
   const [error, setError] = useState('');
   const [inventoryItems, setInventoryItems] = useState([]);
@@ -83,11 +81,6 @@ export const Step3AddProducts = () => {
         if (!mounted) return;
         const list = res?.items || [];
         setInventoryItems(list);
-        if (products.length === 0 && editingIndex === null) {
-          const { price } = resolveLiveRate(defaultKv, defaultAmp, defaultUsage, 'VCB Switchboard', list);
-          setCurrentProduct((prev) => ({ ...prev, basicPrice: price }));
-          setPriceInputStr(formatIndianCommas(price));
-        }
       })
       .catch(() => {});
     return () => {
@@ -104,27 +97,44 @@ export const Step3AddProducts = () => {
     const usage = field === 'usage' ? value : nextProd.usage;
     const prodName = nextProd.productName === 'Custom' ? nextProd.customProductName : nextProd.productName;
 
-    const { price: dynamicRate } = resolveLiveRate(kv, amp, usage, prodName);
-    nextProd.basicPrice = dynamicRate;
+    if (!isPriceManuallyEdited) {
+      if (kv && amp && usage) {
+        const { price: dynamicRate } = resolveLiveRate(kv, amp, usage, prodName);
+        nextProd.basicPrice = dynamicRate;
+        setPriceInputStr(formatIndianCommas(dynamicRate));
+      } else if (kv && usage) {
+        const { price: dynamicRate } = resolveLiveRate(kv, amp || '630 A', usage, prodName);
+        nextProd.basicPrice = dynamicRate;
+        setPriceInputStr(formatIndianCommas(dynamicRate));
+      }
+    }
 
     setCurrentProduct(nextProd);
-    setPriceInputStr(formatIndianCommas(dynamicRate));
   };
 
-  // User manual price input handler (formats with commas)
+  // User manual price input handler (allows free editing while typing; formats with commas on blur)
   const handlePriceInputChange = (e) => {
-    const rawVal = e.target.value;
-    const parsedNum = parseIndianCommas(rawVal);
+    const cleaned = e.target.value.replace(/[^0-9.,]/g, '');
+    setPriceInputStr(cleaned);
+    setIsPriceManuallyEdited(cleaned.trim() !== '');
+    const parsedNum = parseIndianCommas(cleaned);
     setCurrentProduct((prev) => ({ ...prev, basicPrice: parsedNum }));
-    if (rawVal.trim() === '') {
-      setPriceInputStr('');
-    } else {
-      setPriceInputStr(formatIndianCommas(parsedNum));
+  };
+
+  const handlePriceInputBlur = () => {
+    if (priceInputStr.trim() === '') {
+      setIsPriceManuallyEdited(false);
+      setCurrentProduct((prev) => ({ ...prev, basicPrice: 0 }));
+      return;
     }
+    const parsedNum = parseIndianCommas(priceInputStr);
+    setCurrentProduct((prev) => ({ ...prev, basicPrice: parsedNum }));
+    setPriceInputStr(parsedNum > 0 ? formatIndianCommas(parsedNum) : '0');
   };
 
   // Reset to the exact Inventory / standard rate for current category
   const handleResetToStandardRate = () => {
+    setIsPriceManuallyEdited(false);
     const prodName = currentProduct.productName === 'Custom' ? currentProduct.customProductName : currentProduct.productName;
     const { price: stdRate } = resolveLiveRate(currentProduct.kilovolt, currentProduct.ampere, currentProduct.usage, prodName);
     setCurrentProduct((prev) => ({ ...prev, basicPrice: stdRate }));
@@ -147,24 +157,52 @@ export const Step3AddProducts = () => {
     e.preventDefault();
     setError('');
 
+    if (!currentProduct.productName) {
+      setError('Please select a Product Name.');
+      return;
+    }
     if (currentProduct.productName === 'Custom' && !currentProduct.customProductName.trim()) {
       setError('Please enter a custom Product Name.');
+      return;
+    }
+    if (!currentProduct.kilovolt) {
+      setError('Please select Kilovolt (kV).');
       return;
     }
     if (currentProduct.kilovolt === 'Custom' && !currentProduct.customKilovolt.trim()) {
       setError('Please enter a custom Kilovolt (kV) value.');
       return;
     }
+    if (!currentProduct.ampere) {
+      setError('Please select Ampere (A).');
+      return;
+    }
     if (currentProduct.ampere === 'Custom' && !currentProduct.customAmpere.trim()) {
       setError('Please enter a custom Ampere (A) value.');
+      return;
+    }
+    if (!currentProduct.kiloampere) {
+      setError('Please select Short Circuit (kA).');
       return;
     }
     if (currentProduct.kiloampere === 'Custom' && !currentProduct.customKiloampere.trim()) {
       setError('Please enter a custom Short Circuit (kA) value.');
       return;
     }
+    if (!currentProduct.durationSec) {
+      setError('Please select Duration (Sec).');
+      return;
+    }
     if (currentProduct.durationSec === 'Custom' && !currentProduct.customDurationSec.trim()) {
       setError('Please enter a custom Duration (Sec) value.');
+      return;
+    }
+    if (!currentProduct.usage) {
+      setError('Please select Usage.');
+      return;
+    }
+    if (!currentProduct.ebMetering) {
+      setError('Please select EB Metering / Application.');
       return;
     }
     if (currentProduct.ebMetering === 'Custom' && !currentProduct.customEbMetering.trim()) {
@@ -195,31 +233,16 @@ export const Step3AddProducts = () => {
       setProducts([...products, newProductObj]);
     }
 
-    // Reset form to live Inventory rate (or standard rate fallback)
+    // Reset form back to empty step-by-step selection
     setSelectedInvId('');
-    const { price: resetPrice } = resolveLiveRate(defaultKv, defaultAmp, defaultUsage, 'VCB Switchboard');
-    setCurrentProduct({
-      productName: 'VCB Switchboard',
-      customProductName: '',
-      kilovolt: defaultKv,
-      customKilovolt: '',
-      ampere: defaultAmp,
-      customAmpere: '',
-      kiloampere: '26.3 kA',
-      customKiloampere: '',
-      durationSec: 'For 3 Sec',
-      customDurationSec: '',
-      usage: defaultUsage,
-      ebMetering: 'Transformer Control',
-      customEbMetering: '',
-      quantity: 1,
-      basicPrice: resetPrice
-    });
-    setPriceInputStr(formatIndianCommas(resetPrice));
+    setIsPriceManuallyEdited(false);
+    setCurrentProduct(EMPTY_PRODUCT);
+    setPriceInputStr('');
   };
 
   const handleEdit = (idx) => {
     setEditingIndex(idx);
+    setIsPriceManuallyEdited(true);
     const p = products[idx];
     setCurrentProduct(p);
     setPriceInputStr(formatIndianCommas(p.basicPrice));
@@ -298,6 +321,45 @@ export const Step3AddProducts = () => {
           </div>
 
           <form onSubmit={handleAddOrUpdate}>
+            {(() => {
+              const hasProductName = Boolean(
+                currentProduct.productName &&
+                  (currentProduct.productName !== 'Custom' || currentProduct.customProductName.trim())
+              );
+              const hasKv =
+                hasProductName &&
+                Boolean(
+                  currentProduct.kilovolt &&
+                    (currentProduct.kilovolt !== 'Custom' || currentProduct.customKilovolt.trim())
+                );
+              const hasAmp =
+                hasKv &&
+                Boolean(
+                  currentProduct.ampere &&
+                    (currentProduct.ampere !== 'Custom' || currentProduct.customAmpere.trim())
+                );
+              const hasKa =
+                hasAmp &&
+                Boolean(
+                  currentProduct.kiloampere &&
+                    (currentProduct.kiloampere !== 'Custom' || currentProduct.customKiloampere.trim())
+                );
+              const hasDuration =
+                hasKa &&
+                Boolean(
+                  currentProduct.durationSec &&
+                    (currentProduct.durationSec !== 'Custom' || currentProduct.customDurationSec.trim())
+                );
+              const hasUsage = hasDuration && Boolean(currentProduct.usage);
+              const hasEbMetering =
+                hasUsage &&
+                Boolean(
+                  currentProduct.ebMetering &&
+                    (currentProduct.ebMetering !== 'Custom' || currentProduct.customEbMetering.trim())
+                );
+
+              return (
+                <>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
               {/* 1. Product Name */}
               <div className="space-y-1.5">
@@ -309,6 +371,7 @@ export const Step3AddProducts = () => {
                   onChange={(e) => setCurrentProduct({ ...currentProduct, productName: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                 >
+                  <option value="">-- Select Product Name --</option>
                   <option value="VCB Switchboard">VCB Switchboard</option>
                   <option value="Custom">Custom</option>
                 </select>
@@ -324,6 +387,7 @@ export const Step3AddProducts = () => {
               </div>
 
               {/* 2. Kilovolt (kV) */}
+              {hasProductName && (
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
                   Kilovolt (kV) <span className="text-rose-500">*</span>
@@ -333,6 +397,7 @@ export const Step3AddProducts = () => {
                   onChange={(e) => handleCategoryChange('kilovolt', e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                 >
+                  <option value="">-- Select Kilovolt (kV) --</option>
                   <option value="11 kV">11 kV</option>
                   <option value="22 kV">22 kV</option>
                   <option value="33 kV">33 kV</option>
@@ -357,8 +422,10 @@ export const Step3AddProducts = () => {
                   </div>
                 )}
               </div>
+              )}
 
               {/* 3. Ampere (A) */}
+              {hasKv && (
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
                   Ampere (A) <span className="text-rose-500">*</span>
@@ -368,6 +435,7 @@ export const Step3AddProducts = () => {
                   onChange={(e) => handleCategoryChange('ampere', e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                 >
+                  <option value="">-- Select Ampere (A) --</option>
                   <option value="630 A">630 A</option>
                   <option value="800 A">800 A</option>
                   <option value="1250 A">1250 A</option>
@@ -392,8 +460,10 @@ export const Step3AddProducts = () => {
                   </div>
                 )}
               </div>
+              )}
 
               {/* 4. Short Circuit (kA) */}
+              {hasAmp && (
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
                   Short Circuit (kA) <span className="text-rose-500">*</span>
@@ -403,6 +473,7 @@ export const Step3AddProducts = () => {
                   onChange={(e) => setCurrentProduct({ ...currentProduct, kiloampere: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                 >
+                  <option value="">-- Select Short Circuit (kA) --</option>
                   <option value="25 kA">25 kA</option>
                   <option value="26.3 kA">26.3 kA</option>
                   <option value="Custom">Custom</option>
@@ -426,8 +497,10 @@ export const Step3AddProducts = () => {
                   </div>
                 )}
               </div>
+              )}
 
               {/* 5. Duration (Sec) */}
+              {hasKa && (
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
                   Duration (Sec) <span className="text-rose-500">*</span>
@@ -437,6 +510,7 @@ export const Step3AddProducts = () => {
                   onChange={(e) => setCurrentProduct({ ...currentProduct, durationSec: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                 >
+                  <option value="">-- Select Duration (Sec) --</option>
                   <option value="For 3 Sec">3 Sec</option>
                   <option value="For 1 Sec">1 Sec</option>
                   <option value="Custom">Custom</option>
@@ -463,8 +537,10 @@ export const Step3AddProducts = () => {
                   </div>
                 )}
               </div>
+              )}
 
               {/* 6. Usage */}
+              {hasDuration && (
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
                   Usage <span className="text-rose-500">*</span>
@@ -474,12 +550,15 @@ export const Step3AddProducts = () => {
                   onChange={(e) => handleCategoryChange('usage', e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                 >
+                  <option value="">-- Select Usage --</option>
                   <option value="Indoor">Indoor</option>
                   <option value="Outdoor">Outdoor</option>
                 </select>
               </div>
+              )}
 
               {/* 7. Application / EB Metering */}
+              {hasUsage && (
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
                   EB Metering / Application <span className="text-rose-500">*</span>
@@ -489,6 +568,7 @@ export const Step3AddProducts = () => {
                   onChange={(e) => setCurrentProduct({ ...currentProduct, ebMetering: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
                 >
+                  <option value="">-- Select Application --</option>
                   <option value="Transformer Control">Transformer Control</option>
                   <option value="Point of Supply">Point of Supply</option>
                   <option value="EB Metering">EB Metering</option>
@@ -504,8 +584,10 @@ export const Step3AddProducts = () => {
                   />
                 )}
               </div>
+              )}
 
               {/* 8. Quantity Counter */}
+              {hasEbMetering && (
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
                   Quantity <span className="text-rose-500">*</span>
@@ -534,9 +616,10 @@ export const Step3AddProducts = () => {
                   </button>
                 </div>
               </div>
+              )}
 
               {/* 9. Unit Basic Price (₹) with Live Inventory Rate & Indian Commas */}
-              {(() => {
+              {hasEbMetering && (() => {
                 const prodName = currentProduct.productName === 'Custom' ? currentProduct.customProductName : currentProduct.productName;
                 const { price: liveRate, matchedItem } = resolveLiveRate(
                   currentProduct.kilovolt,
@@ -550,32 +633,32 @@ export const Step3AddProducts = () => {
                   <label className="block text-xs font-bold text-slate-700">
                     Unit Basic Price (₹) <span className="text-rose-500">*</span>
                   </label>
-                  <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 whitespace-nowrap">
-                    {matchedItem ? `Inv: ` : 'Std: '}₹ {formatIndianCommas(liveRate)}
-                  </span>
                 </div>
                 <div className="relative flex items-center">
                   <span className="absolute left-2.5 text-slate-500 font-bold text-xs">₹</span>
                   <input
                     type="text"
-                    placeholder="e.g. 2,45,000"
+                    readOnly={currentProduct.productName !== 'Custom'}
+                    tabIndex={currentProduct.productName !== 'Custom' ? -1 : 0}
+                    placeholder={currentProduct.productName === 'Custom' ? 'Enter custom price' : 'Synced from Inventory'}
                     value={priceInputStr}
-                    onChange={handlePriceInputChange}
-                    className="w-full pl-6 pr-2 py-2 text-xs font-mono font-bold rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]"
+                    onChange={currentProduct.productName === 'Custom' ? handlePriceInputChange : undefined}
+                    onBlur={currentProduct.productName === 'Custom' ? handlePriceInputBlur : undefined}
+                    className={`w-full pl-6 pr-2 py-2 text-xs font-mono font-bold rounded-lg border focus:outline-hidden ${
+                      currentProduct.productName !== 'Custom'
+                        ? 'border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed select-none'
+                        : 'border-slate-300 bg-white focus:ring-2 focus:ring-[#EE6F2D]/20 focus:border-[#EE6F2D]'
+                    }`}
                   />
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
-                  <span>{matchedItem ? 'Synced from Inventory' : 'Formatted with commas'}</span>
-                  {currentProduct.basicPrice !== liveRate && (
-                    <button
-                      type="button"
-                      onClick={handleResetToStandardRate}
-                      className="text-[#EE6F2D] hover:underline font-bold flex items-center space-x-1 cursor-pointer"
-                    >
-                      <RotateCcw className="w-2.5 h-2.5" />
-                      <span>Reset to {matchedItem ? 'Inv' : 'Std'}</span>
-                    </button>
-                  )}
+                  <span>
+                    {currentProduct.productName === 'Custom'
+                      ? 'Custom product price (editable)'
+                      : matchedItem
+                      ? 'Locked from Inventory Rate'
+                      : 'Locked from Standard Rate'}
+                  </span>
                 </div>
               </div>
                 );
@@ -583,6 +666,7 @@ export const Step3AddProducts = () => {
             </div>
 
             {/* Add Button */}
+            {hasEbMetering && (
             <div className="mt-4 flex justify-end space-x-3">
               {editingIndex !== null && (
                 <button
@@ -590,25 +674,8 @@ export const Step3AddProducts = () => {
                   onClick={() => {
                     setEditingIndex(null);
                     setSelectedInvId('');
-                    const { price: resetRate } = resolveLiveRate(defaultKv, defaultAmp, defaultUsage, 'VCB Switchboard');
-                    setCurrentProduct({
-                      productName: 'VCB Switchboard',
-                      customProductName: '',
-                      kilovolt: defaultKv,
-                      customKilovolt: '',
-                      ampere: defaultAmp,
-                      customAmpere: '',
-                      kiloampere: '26.3 kA',
-                      customKiloampere: '',
-                      durationSec: 'For 3 Sec',
-                      customDurationSec: '',
-                      usage: defaultUsage,
-                      ebMetering: 'Transformer Control',
-                      customEbMetering: '',
-                      quantity: 1,
-                      basicPrice: resetRate
-                    });
-                    setPriceInputStr(formatIndianCommas(resetRate));
+                    setCurrentProduct(EMPTY_PRODUCT);
+                    setPriceInputStr('');
                   }}
                   className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold hover:bg-slate-100 cursor-pointer"
                 >
@@ -623,6 +690,10 @@ export const Step3AddProducts = () => {
                 <span>{editingIndex !== null ? 'Update Product' : '+ Add Product'}</span>
               </button>
             </div>
+            )}
+                </>
+              );
+            })()}
           </form>
         </div>
 

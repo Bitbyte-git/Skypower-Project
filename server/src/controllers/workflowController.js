@@ -106,6 +106,17 @@ export const registerOrSelectClient = async (req, res, next) => {
       });
     }
 
+    const rawName = (name || clientName || '').trim();
+    if (
+      (rawName && /[^a-zA-Z0-9\s.&-]/.test(rawName)) ||
+      /[^a-zA-Z0-9\s&.,()-]/.test(String(companyName).trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name/Company Name contains invalid symbols. Allowed punctuation: & . , - ( ).'
+      });
+    }
+
     // Validate mobile (exactly 10 digits)
     if (!/^[0-9]{10}$/.test(String(mobile).trim())) {
       return res.status(400).json({
@@ -408,11 +419,11 @@ export const getWorkflowEnquiry = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
-    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    const lockedStatuses = ['Approved'];
     if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
       return res.status(403).json({
         success: false,
-        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after Admin approval.`
       });
     }
 
@@ -433,6 +444,13 @@ export const createOfferingRevision = async (req, res, next) => {
   try {
     const { enquiryId, changeSummary, revisedProducts, revisedPricing } = req.body;
 
+    if (!changeSummary || !String(changeSummary).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Revision Reason / Change Summary is mandatory.'
+      });
+    }
+
     let enquiry = null;
     if (enquiryId) {
       try {
@@ -448,11 +466,11 @@ export const createOfferingRevision = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
-    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    const lockedStatuses = ['Approved'];
     if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
       return res.status(403).json({
         success: false,
-        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after Admin approval.`
       });
     }
 
@@ -558,11 +576,11 @@ export const sendOfferingToClient = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
-    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    const lockedStatuses = ['Approved'];
     if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
       return res.status(403).json({
         success: false,
-        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after Admin approval.`
       });
     }
 
@@ -704,11 +722,11 @@ export const finalizeAndSendToPO = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
-    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    const lockedStatuses = ['Approved'];
     if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
       return res.status(403).json({
         success: false,
-        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after Admin approval.`
       });
     }
 
@@ -1107,11 +1125,11 @@ export const submitWorkflowForApproval = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
-    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    const lockedStatuses = ['Approved'];
     if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
       return res.status(403).json({
         success: false,
-        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after Admin approval.`
       });
     }
 
@@ -1162,11 +1180,11 @@ export const approveWorkflowAsAdmin = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Enquiry not found.' });
     }
 
-    const lockedStatuses = ['Pending Approval', 'Submitted for Approval', 'Submitted to Admin', 'Approved'];
+    const lockedStatuses = ['Approved'];
     if (req.user.role !== USER_ROLES.ADMIN && lockedStatuses.includes(enquiry.approvalStatus)) {
       return res.status(403).json({
         success: false,
-        message: `Enquiry is locked (${enquiry.approvalStatus}) after submission to Admin. Revisions are only allowed if Admin returns it for correction.`
+        message: `Enquiry is locked (${enquiry.approvalStatus}) after Admin approval.`
       });
     }
 

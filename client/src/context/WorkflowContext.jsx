@@ -13,72 +13,163 @@ export const useWorkflow = () => {
   return context;
 };
 
-const STORAGE_KEY = 'skypower_workflow_state_v1';
+const STORAGE_KEY_PREFIX = 'skypower_workflow_state_v1';
 
-export const WorkflowProvider = ({ children, initialEnquiryId = null }) => {
-  const [currentStep, setCurrentStep] = useState(1);
-  const [enquiryId, setEnquiryId] = useState(initialEnquiryId);
-  const [ern, setErn] = useState('');
+const getWorkflowStorageKey = () => {
+  try {
+    const rawUser = localStorage.getItem('erp_user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      const uid = parsed?._id || parsed?.id || parsed?.email;
+      if (uid) return `${STORAGE_KEY_PREFIX}_${uid}`;
+    }
+  } catch (e) {}
+  return `${STORAGE_KEY_PREFIX}_anon`;
+};
+
+const createDefaultClient = () => ({
+  _id: '',
+  clientId: '',
+  companyName: '',
+  customerType: 'Firm',
+  projectPriority: 100,
+  contactPerson: '',
+  mobile: '',
+  email: '',
+  siteAddress: ''
+});
+
+const createDefaultProject = () => ({
+  standardType: 'Standard',
+  projectName: '',
+  segment: 'Renewable',
+  subSegment: 'Wind',
+  customSubSegment: ''
+});
+
+const createDefaultPricing = () => ({
+  basicPrice: 0,
+  transportType: 'Up & Down',
+  transportPrice: 0,
+  forBasis: 'Client Own Transport',
+  gstType: 'INTRA_STATE',
+  cgstRate: 9,
+  sgstRate: 9,
+  igstRate: 18,
+  subTotal: 0,
+  cgstAmount: 0,
+  sgstAmount: 0,
+  igstAmount: 0,
+  totalTaxAmount: 0,
+  totalAmount: 0,
+  amountInWords: 'Zero Rupees Only.',
+  deliverySchedule: '6 to 8 Weeks',
+  deliveryWeeks: 8,
+  expectedDeliveryDate: new Date(Date.now() + 56 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+  deliveryTerms: 'Within 6 to 8 weeks from the date of technically & commercially clear Purchase Order and approved drawing.'
+});
+
+const loadSavedWorkflowState = (initialEnquiryId) => {
+  if (initialEnquiryId) return null;
+  try {
+    const raw = localStorage.getItem(getWorkflowStorageKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+export const clearSavedWorkflowState = () => {
+  try {
+    localStorage.removeItem(getWorkflowStorageKey());
+  } catch (e) {}
+};
+
+export const WorkflowProvider = ({ children, initialEnquiryId = null, initialMode = '' }) => {
+  const [savedInitial] = useState(() => loadSavedWorkflowState(initialEnquiryId));
+  const [currentStep, setCurrentStep] = useState(() =>
+    savedInitial?.currentStep >= 1 && savedInitial?.currentStep <= 6 ? savedInitial.currentStep : 1
+  );
+  const [enquiryId, setEnquiryId] = useState(() => initialEnquiryId || savedInitial?.enquiryId || null);
+  const [ern, setErn] = useState(() => savedInitial?.ern || '');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   // Step 1: Client State
-  const [clientMode, setClientMode] = useState('new'); // 'new' | 'existing'
-  const [client, setClient] = useState({
-    _id: '',
-    clientId: '',
-    companyName: '',
-    customerType: 'Firm',
-    projectPriority: 100,
-    contactPerson: '',
-    mobile: '',
-    email: '',
-    siteAddress: ''
-  });
+  const [clientMode, setClientMode] = useState(() =>
+    savedInitial?.clientMode || (initialMode === 'existing' ? 'existing' : 'new')
+  ); // 'new' | 'existing'
+  const [client, setClient] = useState(() => ({
+    ...createDefaultClient(),
+    ...(savedInitial?.client || {})
+  }));
 
   // Step 2: Project State
-  const [project, setProject] = useState({
-    standardType: 'Standard',
-    projectName: '',
-    segment: 'Renewable',
-    subSegment: 'Wind',
-    customSubSegment: ''
-  });
+  const [project, setProject] = useState(() => ({
+    ...createDefaultProject(),
+    ...(savedInitial?.project || {})
+  }));
 
   // Step 3: Products (Multiple Products) — start empty; user adds products from scratch
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState(() =>
+    Array.isArray(savedInitial?.products) ? savedInitial.products : []
+  );
 
   // Step 4: Pricing & Offering — starts at 0, configured dynamically
-  const [pricing, setPricing] = useState({
-    basicPrice: 0,
-    transportType: 'Up & Down',
-    transportPrice: 0,
-    forBasis: 'Client Own Transport',
-    gstType: 'INTRA_STATE',
-    cgstRate: 9,
-    sgstRate: 9,
-    igstRate: 18,
-    subTotal: 0,
-    cgstAmount: 0,
-    sgstAmount: 0,
-    igstAmount: 0,
-    totalTaxAmount: 0,
-    totalAmount: 0,
-    amountInWords: 'Zero Rupees Only.',
-    deliverySchedule: '6 to 8 Weeks',
-    deliveryWeeks: 8,
-    expectedDeliveryDate: new Date(Date.now() + 56 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    deliveryTerms: 'Within 6 to 8 weeks from the date of technically & commercially clear Purchase Order and approved drawing.'
-  });
+  const [pricing, setPricing] = useState(() => ({
+    ...createDefaultPricing(),
+    ...(savedInitial?.pricing || {})
+  }));
 
   // Step 5: Offering Versions & History
-  const [currentVersion, setCurrentVersion] = useState('OFR-001');
-  const [revisions, setRevisions] = useState([]);
-  const [approvalStatus, setApprovalStatus] = useState('Draft');
+  const [currentVersion, setCurrentVersion] = useState(() => savedInitial?.currentVersion || 'OFR-001');
+  const [revisions, setRevisions] = useState(() =>
+    Array.isArray(savedInitial?.revisions) ? savedInitial.revisions : []
+  );
+  const [approvalStatus, setApprovalStatus] = useState(() => savedInitial?.approvalStatus || 'Draft');
 
   // Step 6: PO Handover
-  const [poData, setPoData] = useState(null);
+  const [poData, setPoData] = useState(() => savedInitial?.poData || null);
+
+  // Persist active workflow state to localStorage so screen-off / sleep / refresh keeps the user's exact progress
+  useEffect(() => {
+    if (initialEnquiryId) return;
+    try {
+      const snapshot = {
+        currentStep,
+        enquiryId,
+        ern,
+        clientMode,
+        client,
+        project,
+        products,
+        pricing,
+        currentVersion,
+        revisions,
+        approvalStatus,
+        poData,
+        updatedAt: Date.now()
+      };
+      localStorage.setItem(getWorkflowStorageKey(), JSON.stringify(snapshot));
+    } catch (e) {}
+  }, [
+    initialEnquiryId,
+    currentStep,
+    enquiryId,
+    ern,
+    clientMode,
+    client,
+    project,
+    products,
+    pricing,
+    currentVersion,
+    revisions,
+    approvalStatus,
+    poData
+  ]);
 
   // Recalculate Pricing dynamically whenever products, transport, forBasis, or GST change
   useEffect(() => {
@@ -527,12 +618,32 @@ export const WorkflowProvider = ({ children, initialEnquiryId = null }) => {
     }
   };
 
+  const resetWorkflow = () => {
+    try {
+      localStorage.removeItem(getWorkflowStorageKey());
+    } catch (e) {}
+    setCurrentStep(1);
+    setEnquiryId(null);
+    setErn('');
+    setError('');
+    setClientMode('new');
+    setClient(createDefaultClient());
+    setProject(createDefaultProject());
+    setProducts([]);
+    setPricing(createDefaultPricing());
+    setCurrentVersion('OFR-001');
+    setRevisions([]);
+    setApprovalStatus('Draft');
+    setPoData(null);
+  };
+
   const value = {
     currentStep,
     setCurrentStep,
     goToStep,
     nextStep,
     prevStep,
+    resetWorkflow,
     enquiryId,
     ern,
     loading,

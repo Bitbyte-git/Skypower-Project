@@ -276,21 +276,29 @@ export const getProjectWorkflowById = async (req, res, next) => {
       });
     }
 
-    const approvals = await DepartmentApproval.find({ workflowId: workflow._id })
-      .populate('reviewedBy', 'name role email')
-      .sort({ departmentSequence: 1 });
-
-    const history = await WorkflowHistory.find({ workflowId: workflow._id })
-      .populate('actionBy', 'name role email')
-      .sort({ createdAt: -1 });
+    const [approvals, history, poRecord] = await Promise.all([
+      DepartmentApproval.find({ workflowId: workflow._id })
+        .populate('reviewedBy', 'name role email')
+        .populate({ path: 'actionBy', select: 'name role email', strictPopulate: false })
+        .sort({ departmentSequence: 1 }),
+      WorkflowHistory.find({ workflowId: workflow._id })
+        .populate({ path: 'actionBy', select: 'name role email', strictPopulate: false })
+        .sort({ createdAt: -1 }),
+      workflow.enquiryId
+        ? PurchaseOrder.findOne({ enquiryId: workflow.enquiryId._id || workflow.enquiryId })
+            .select('poId jobId finalApprovedAmount poPricingStatus poVerifiedTotalAmount adminQuotationNumber adminQuotationAmount poPriceRemarks clientApprovalRemarks')
+            .lean()
+        : null
+    ]);
 
     const workflowObj = workflow.toObject();
     workflowObj.approvals = approvals;
     workflowObj.history = history;
+    workflowObj.poDetails = poRecord || null;
 
     // Apply strict client & commercial data sanitization rule
     const isRestrictedRole = [USER_ROLES.STOCK_ADMIN, USER_ROLES.MANUFACTURING, USER_ROLES.PO_TEAM].includes(req.user.role);
-    const hidePricingRoles = [...[USER_ROLES.STOCK_ADMIN, USER_ROLES.MANUFACTURING, USER_ROLES.PO_TEAM, USER_ROLES.QUALITY_TESTING, USER_ROLES.DELIVERY, USER_ROLES.INSTALLATION]];
+    const hidePricingRoles = [USER_ROLES.STOCK_ADMIN, USER_ROLES.MANUFACTURING, USER_ROLES.QUALITY_TESTING, USER_ROLES.DELIVERY, USER_ROLES.INSTALLATION];
     const isClientPrivilegedRole = [USER_ROLES.SALES, USER_ROLES.ADMIN, USER_ROLES.MANAGER].includes(req.user.role);
     const targetDeptCode = isRestrictedRole
       ? req.user.role

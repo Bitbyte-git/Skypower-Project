@@ -31,7 +31,7 @@ export const connectDB = async () => {
   } catch (primaryErr) {
     console.warn(`[Database] Could not connect to primary MongoDB (${ENV.MONGODB_URI}): ${primaryErr.message}`);
     console.log('[Database] Initiating embedded MongoDB Memory Server for seamless local execution...');
-    
+
     try {
       const { MongoMemoryServer } = await import('mongodb-memory-server');
       mongodInstance = await MongoMemoryServer.create();

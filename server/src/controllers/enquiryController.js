@@ -1,5 +1,6 @@
 import { Enquiry } from '../models/Enquiry.js';
 import { Client } from '../models/Client.js';
+import { Approval } from '../models/Approval.js';
 import { ProjectWorkflow } from '../models/ProjectWorkflow.js';
 import { SalesOrder } from '../models/SalesOrder.js';
 import { generateNextERN } from '../services/counterService.js';
@@ -163,11 +164,12 @@ export const getEnquiryById = async (req, res, next) => {
       });
     }
 
-    const [wf, so] = await Promise.all([
+    const [wf, so, rejectionCount] = await Promise.all([
       ProjectWorkflow.findOne({ enquiryId: enquiry._id })
         .select('projectTrackingId currentDepartmentSequence currentDepartmentCode overallStatus')
         .lean(),
-      SalesOrder.findOne({ enquiryId: enquiry._id }).select('_id status').lean()
+      SalesOrder.findOne({ enquiryId: enquiry._id }).select('_id status').lean(),
+      Approval.countDocuments({ enquiryId: enquiry._id, action: 'REJECTED' })
     ]);
 
     const enqObj = enquiry.toObject();
@@ -175,6 +177,8 @@ export const getEnquiryById = async (req, res, next) => {
     enqObj.hasSalesOrder = Boolean(so);
     enqObj.projectTrackingId = wf?.projectTrackingId || null;
     enqObj.currentDepartmentCode = wf?.currentDepartmentCode || null;
+    enqObj.rejectionCount = rejectionCount;
+    enqObj.wasRejectedAndResubmitted = rejectionCount > 0 && enquiry.approvalStatus !== APPROVAL_STATUSES.REJECTED;
 
     return res.status(200).json({
       success: true,
@@ -201,11 +205,12 @@ export const updateEnquiry = async (req, res, next) => {
     if (
       req.user.role === USER_ROLES.SALES &&
       enquiry.approvalStatus !== APPROVAL_STATUSES.DRAFT &&
-      enquiry.approvalStatus !== APPROVAL_STATUSES.RETURNED_FOR_CORRECTION
+      enquiry.approvalStatus !== APPROVAL_STATUSES.RETURNED_FOR_CORRECTION &&
+      enquiry.approvalStatus !== APPROVAL_STATUSES.REJECTED
     ) {
       return res.status(403).json({
         success: false,
-        message: `Enquiries in '${enquiry.approvalStatus}' status cannot be edited. Only Draft or Returned enquiries are editable.`
+        message: `Enquiries in '${enquiry.approvalStatus}' status cannot be edited. Only Draft, Returned, or Rejected enquiries are editable.`
       });
     }
 
@@ -271,11 +276,12 @@ export const submitForApproval = async (req, res, next) => {
 
     if (
       enquiry.approvalStatus !== APPROVAL_STATUSES.DRAFT &&
-      enquiry.approvalStatus !== APPROVAL_STATUSES.RETURNED_FOR_CORRECTION
+      enquiry.approvalStatus !== APPROVAL_STATUSES.RETURNED_FOR_CORRECTION &&
+      enquiry.approvalStatus !== APPROVAL_STATUSES.REJECTED
     ) {
       return res.status(400).json({
         success: false,
-        message: `Only Draft or Returned enquiries can be submitted for approval (Current status: ${enquiry.approvalStatus}).`
+        message: `Only Draft, Returned, or Rejected enquiries can be submitted for approval (Current status: ${enquiry.approvalStatus}).`
       });
     }
 
@@ -286,7 +292,11 @@ export const submitForApproval = async (req, res, next) => {
     await logActivity({
       userId: req.user._id,
       userRole: req.user.role,
-      action: previousStatus === APPROVAL_STATUSES.RETURNED_FOR_CORRECTION ? 'ENQUIRY_RESUBMITTED' : 'ENQUIRY_SUBMITTED',
+      action:
+        previousStatus === APPROVAL_STATUSES.RETURNED_FOR_CORRECTION ||
+        previousStatus === APPROVAL_STATUSES.REJECTED
+          ? 'ENQUIRY_RESUBMITTED'
+          : 'ENQUIRY_SUBMITTED',
       entityType: 'Enquiry',
       entityId: enquiry._id,
       ern: enquiry.ern,

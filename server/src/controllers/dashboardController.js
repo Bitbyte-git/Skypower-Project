@@ -109,9 +109,9 @@ export const getSalesDashboard = async (req, res, next) => {
           ProjectWorkflow.find({ enquiryId: { $in: enqIds } })
             .select('enquiryId projectTrackingId overallStatus completionPercentage currentDepartmentSequence')
             .lean(),
-          Approval.find({ enquiryId: { $in: enqIds }, action: 'RETURNED' })
+          Approval.find({ enquiryId: { $in: enqIds }, action: { $in: ['RETURNED', 'REJECTED'] } })
             .sort({ createdAt: -1 })
-            .select('enquiryId adminRemarks createdAt')
+            .select('enquiryId action adminRemarks createdAt')
             .lean()
         ])
       : [[], []];
@@ -120,9 +120,14 @@ export const getSalesDashboard = async (req, res, next) => {
       wfMap[String(w.enquiryId)] = w;
     });
     const retMap = {};
+    const rejMap = {};
     returnApprovals.forEach((a) => {
-      if (!retMap[String(a.enquiryId)] && a.adminRemarks) {
-        retMap[String(a.enquiryId)] = a.adminRemarks;
+      const idKey = String(a.enquiryId);
+      if (a.action === 'RETURNED' && !retMap[idKey] && a.adminRemarks) {
+        retMap[idKey] = a.adminRemarks;
+      }
+      if (a.action === 'REJECTED' && !rejMap[idKey] && a.adminRemarks) {
+        rejMap[idKey] = a.adminRemarks;
       }
     });
     enquiries.forEach((e) => {
@@ -133,6 +138,7 @@ export const getSalesDashboard = async (req, res, next) => {
         e.completionPercentage = wf.completionPercentage;
       }
       e.returnNote = retMap[String(e._id)] || e.enquiryRemarks || '';
+      e.rejectionNote = rejMap[String(e._id)] || e.enquiryRemarks || '';
     });
 
     const approvedDrawingsRaw = await ProjectWorkflow.find({

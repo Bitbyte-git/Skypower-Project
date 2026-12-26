@@ -31,7 +31,9 @@ export const ProjectTrackingTimeline = () => {
     user?.role === 'PO_TEAM' ||
     user?.role === 'DESIGN_ENGINEER';
   const hideCommercialAmounts =
-    hideCommercialAndClient ||
+    user?.role === 'STOCK_ADMIN' ||
+    user?.role === 'MANUFACTURING' ||
+    user?.role === 'DESIGN_ENGINEER' ||
     user?.role === 'INSTALLATION' ||
     user?.role === 'DELIVERY' ||
     user?.role === 'QUALITY_TESTING';
@@ -146,8 +148,8 @@ export const ProjectTrackingTimeline = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
         <div className="flex items-center space-x-3">
           <button
-            onClick={() => navigate(isSales ? '/orders/tracking' : '/departments/workflow')}
-            className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 transition-colors"
+            onClick={() => navigate(-1)}
+            className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -173,7 +175,9 @@ export const ProjectTrackingTimeline = () => {
             <p className="text-xs font-medium text-slate-500 mt-1">
               ERN: <span className="font-bold text-slate-800">{enquiry.ern || 'N/A'}</span> &bull; Current Stage:{' '}
               <span className="font-bold text-blue-700">
-                Stage {workflow.currentDepartmentSequence} of 10 ({workflow.currentDepartmentCode})
+                {workflow.overallStatus === 'Completed'
+                  ? 'Stage 10 of 10 (COMPLETED)'
+                  : `Stage ${workflow.currentDepartmentSequence} of 10 (${workflow.currentDepartmentCode})`}
               </span>
             </p>
           </div>
@@ -317,21 +321,75 @@ export const ProjectTrackingTimeline = () => {
               Line Items ({enquiry.products?.length || 0})
             </h3>
             <div className="space-y-3">
-              {(enquiry.products || []).map((p, idx) => (
-                <div key={idx} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-800">{p.productName || 'VCB Switchboard'}</span>
-                    <span className="px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded font-bold text-[10px]">
-                      Qty: {p.quantity || 1}
-                    </span>
+              {(enquiry.products || []).map((p, idx) => {
+                const unitPrice = Number(p.basicPrice || p.estimatedUnitValue || 0);
+                const qty = Number(p.quantity || 1);
+                return (
+                  <div key={idx} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 text-xs space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800">{p.productName || 'VCB Switchboard'}</span>
+                      <span className="px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded font-bold text-[10px]">
+                        Qty: {qty}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 text-[11px] leading-relaxed">
+                      {p.productDescription || '11kV, 630A, 25kA Outdoor Standalone VCB'}
+                    </p>
+                    {unitPrice > 0 && (
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 text-[11px] font-mono">
+                        <span className="text-slate-500">Rate: ₹ {unitPrice.toLocaleString('en-IN')}</span>
+                        <span className="font-bold text-slate-800">Total: ₹ {(unitPrice * qty).toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
                   </div>
-                  <p className="text-slate-600 text-[11px] leading-relaxed">
-                    {p.productDescription || '11kV, 630A, 25kA Outdoor Standalone VCB'}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
+
+          {workflow.poDetails && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                  Admin &amp; PO Pricing Status
+                </h3>
+                <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-mono text-[10px] font-bold">
+                  {workflow.poDetails.poId}
+                </span>
+              </div>
+              <div className="space-y-1.5 text-[11px]">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Approved / Approx Value:</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    ₹ {Number(workflow.poDetails.finalApprovedAmount || enquiry.expectedProjectValue || 0).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                {workflow.poDetails.poVerifiedTotalAmount > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Today&apos;s Inv. Price:</span>
+                    <span className="font-mono font-bold text-emerald-700">
+                      ₹ {Number(workflow.poDetails.poVerifiedTotalAmount).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                )}
+                {workflow.poDetails.adminQuotationNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Admin Quotation:</span>
+                    <span className="font-mono font-bold text-blue-700">
+                      {workflow.poDetails.adminQuotationNumber}
+                      {workflow.poDetails.adminQuotationAmount > 0
+                        ? ` (₹${Number(workflow.poDetails.adminQuotationAmount).toLocaleString('en-IN')})`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between pt-1 border-t border-slate-100">
+                  <span className="text-slate-500">Pricing Gate:</span>
+                  <span className="font-bold text-slate-800">{workflow.poDetails.poPricingStatus || 'Not Checked'}</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Project Materials & Stores Readiness Card */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
@@ -481,24 +539,24 @@ export const ProjectTrackingTimeline = () => {
                           </div>
 
                           {/* Review details */}
-                          {(app.reviewedAt || app.remarks || app.rejectionReason) && (
+                          {(app.reviewedAt || app.actionAt || app.remarks || app.rejectionReason) && (
                             <div className="mt-3 pt-2.5 border-t border-slate-200/60 text-xs space-y-1">
-                              {app.reviewedBy && (
+                              {(app.reviewedBy || app.actionBy || app.actionByName) && (
                                 <div className="flex items-center text-slate-500 text-[11px]">
                                   <User className="w-3 h-3 mr-1" />
                                   <span>
                                     Reviewed by:{' '}
                                     <strong className="text-slate-700">
-                                      {app.reviewedBy.name || 'Department Officer'}
+                                      {app.reviewedBy?.name || app.actionBy?.name || app.actionByName || 'Admin'}
                                     </strong>
                                   </span>
                                 </div>
                               )}
 
-                              {app.reviewedAt && (
+                              {(app.reviewedAt || app.actionAt) && (
                                 <div className="flex items-center text-slate-400 text-[11px]">
                                   <Calendar className="w-3 h-3 mr-1" />
-                                  <span>{new Date(app.reviewedAt).toLocaleString('en-IN')}</span>
+                                  <span>{new Date(app.reviewedAt || app.actionAt).toLocaleString('en-IN')}</span>
                                 </div>
                               )}
 
